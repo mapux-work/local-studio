@@ -1,0 +1,49 @@
+# Runtime and private data — never publish chats, uploads, generated pictures or logs
+web/data/
+web/*.log
+logs/
+_tmp/
+_trash/
+_backup/
+_pd/
+images/
+texts/
+outputs/
+
+# Local configuration and secrets
+config.json
+.env
+.env.*
+*.key
+*.pem
+.credentials.yaml
+
+# Models and weights (downloaded separately, never part of this repository)
+models/
+*.gguf
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+*.bin
+*.onnx
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+
+# Local Windows shortcuts and browser profiles
+*.lnk
+chrome-profile/
+*.log
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

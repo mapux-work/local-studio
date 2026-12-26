@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Локальная студия</title>
+  <link rel="icon" href="/static/favicon.svg?v=20261227-6" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=20261227-6">
+  <script src="/static/app.js?v=20261227-6" defer></script>
+</head>
+<body>
+  <svg class="svg-sprite" aria-hidden="true">
+    <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 2.5c.5 4.9 2.6 7.2 7.5 7.9-4.9.7-7 3-7.5 7.9-.5-4.9-2.6-7.2-7.5-7.9 4.9-.7 7-3 7.5-7.9Z" fill="currentColor"/><path d="M19 15.5c.2 2.2 1.1 3.2 3.3 3.5-2.2.3-3.1 1.3-3.3 3.5-.2-2.2-1.1-3.2-3.3-3.5 2.2-.3 3.1-1.3 3.3-3.5Z" fill="currentColor" opacity=".65"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4.5 3v-3H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M7.5 10h9M7.5 13.2h5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8.3" cy="9.3" r="1.5" fill="currentColor"/><path d="m4 17 5-4.6 3.4 3 2.8-2.4L20 17.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+    <symbol id="i-paperclip" viewBox="0 0 24 24"><path d="m20.2 11.4-7.8 7.8a5.2 5.2 0 0 1-7.4-7.3l8-8.2a3.5 3.5 0 0 1 5 5l-8 8a1.8 1.8 0 0 1-2.6-2.6l7.3-7.3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol>
+    <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h10m4 0h2M4 17h2m4 0h10M4 12h4m4 0h8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8" cy="12" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="10" cy="17" r="2" fill="none" stroke="currentColor" stroke-width="1.7"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9 7V4.8h6V7m-8 0 .7 11.2a1.8 1.8 0 0 0 1.8 1.7h5a1.8 1.8 0 0 0 1.8-1.7L17.8 7M10 10.6v5.8m4-5.8v5.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15.5 8V6.5a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2v8.3a2 2 0 0 0 2 2H8" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19 8.3A8 8 0 1 0 20 14M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11m0 0 4.2-4.2M12 15l-4.2-4.2M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6.5 6.5 11 11m0-11-11 11" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.5 3.5h7l4 4V20a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M13.3 3.7V8h4.1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-send-file" viewBox="0 0 24 24"><path d="M12 16V4m0 0L7.8 8.2M12 4l4.2 4.2M5 14v4.5A1.5 1.5 0 0 0 6.5 20h11a1.5 1.5 0 0 0 1.5-1.5V14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 11.5-11.5m-2-2 4 4M16 4v3m0 0V4m0 3h3m-3 0h-3M6 4v4m0-4v4m0-4H4m2 0h2m6 10v2m0 0v-2m0 2h2m-2 0h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.8 5.4 13h5.7l-.9 8.2L18.6 11h-5.8l.4-8.2Z" fill="currentColor"/></symbol>
+  </svg>
+
+  <div class="app" id="app">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><svg><use href="#i-spark"></use></svg></div>
+        <div class="brand-text">
+          <strong>Локальная студия</strong>
+          <span>private · on this PC</span>
+        </div>
+      </div>
+      <button class="new-chat" id="newChatBtn" type="button">
+        <svg><use href="#i-plus"></use></svg><span>Новый чат</span>
+      </button>
+      <div class="sidebar-label">История</div>
+      <nav class="chat-list" id="chatList" aria-label="История чатов"></nav>
+      <div class="engine-card" id="engineCard">
+        <div class="engine-head"><span class="engine-head-title">Движки</span><span class="engine-mode-label" id="engineModeLabel">Текст</span></div>
+        <div class="engine-options" id="engineOptions" role="group" aria-label="Модель текущего режима"></div>
+        <div class="privacy-note"><svg><use href="#i-spark"></use></svg><span>Всё считается на этом ПК</span></div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="mode-tabs" role="tablist" aria-label="Режим">
+          <button class="mode-tab active" data-mode="text" role="tab" aria-selected="true" type="button"><svg><use href="#i-chat"></use></svg><span>Текст</span></button>
+          <button class="mode-tab" data-mode="image" role="tab" aria-selected="false" type="button"><svg><use href="#i-image"></use></svg><span>Картинки</span></button>
+        </div>
+        <div class="top-actions">
+          <div class="tier-switch" id="tierSwitch" role="group" aria-label="Текстовая модель">
+            <button class="tier-btn active" type="button" data-tier="fast" title="Gemma 4 12B — быстрые ответы, ~30 ток/с">
+              <svg><use href="#i-bolt"></use></svg><span><strong>Быстрее</strong><small>Gemma 12B</small></span>
+            </button>
+            <button class="tier-btn quality" type="button" data-tier="quality" title="Qwen3.8 27B Uncensored — умнее, но существенно медленнее">
+              <svg><use href="#i-spark"></use></svg><span><strong>Умнее</strong><small>Qwen 27B</small></span>
+            </button>
+          </div>
+          <div class="tier-switch" id="imageTierSwitch" role="group" aria-label="Модель картинок" hidden>
+            <button class="tier-btn active" type="button" data-image-tier="turbo" title="Быстрый режим: Qwen-Image 2.1 Uncensored Omni v0.2 + Turbo LoRA, 8 шагов">
+              <svg><use href="#i-bolt"></use></svg><span><strong>Быстрее</strong><small>Omni · 8 шагов</small></span>
+            </button>
+            <button class="tier-btn quality" type="button" data-image-tier="max" title="Максимум качества: Noct-Q V4 Uncensored Realism, 25 шагов с CFG 3 — значительно медленнее">
+              <svg><use href="#i-spark"></use></svg><span><strong>Максимум</strong><small>Noct-Q · 25 шагов</small></span>
+            </button>
+          </div>
+          <button class="ghost-btn" id="settingsBtn" type="button" aria-expanded="false"><svg><use href="#i-settings"></use></svg><span>Настройки</span></button>
+        </div>
+      </header>
+
+      <div class="chat-stage" id="chatStage">
+        <section class="messages" id="messages" aria-live="polite"></section>
+      </div>
+
+      <footer class="composer-area">
+        <div class="composer-inner">
+          <div class="pending-bar" id="pendingBar" hidden></div>
+          <div class="composer" id="composer">
+            <button class="icon-btn attach-btn" id="attachBtn" type="button" aria-label="Прикрепить файл" title="Прикрепить файл"><svg><use href="#i-paperclip"></use></svg></button>
+            <textarea id="input" rows="1" maxlength="200000" spellcheck="false" autocomplete="off"></textarea>
+            <button class="send-btn" id="sendBtn" type="button" aria-label="Отправить"><svg><use href="#i-arrow-up"></use></svg></button>
+          </div>
+          <div class="composer-hint" id="composerHint"></div>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <div class="settings-panel" id="settingsPanel" hidden>
+    <div class="settings-head"><strong>Настройки</strong><button class="icon-btn small" id="closeSettings" type="button" aria-label="Закрыть"><svg><use href="#i-x"></use></svg></button></div>
+    <div class="settings-group" data-for="text">
+      <label class="field-label" for="temperature">Температура <output id="temperatureOut">0.60</output></label>
+      <input id="temperature" type="range" min="0" max="1.4" step="0.05" value="0.6">
+      <div class="field-note">Выше — креативнее и непредсказуемее, ниже — собраннее.</div>
+      <label class="field-label" for="maxTokens">Максимум новых токенов</label>
+      <input id="maxTokens" class="text-input" type="number" min="128" max="8192" step="128" value="2048">
+      <div class="field-note">«Быстрее» — Gemma 4 12B: контекст 32K, около 30 ток/с. «Умнее» — Qwen3.8 27B Uncensored: контекст 16K, примерно 4–5 ток/с; первый ответ после запуска может занять около минуты. Длинные документы обрезаются до разумного объёма.</div>
+    </div>
+    <div class="settings-group" data-for="image">
+      <div class="field-label">Формат кадра</div>
+      <div class="aspect-grid" id="aspectGrid">
+        <button type="button" data-w="1024" data-h="1024" class="active"><span class="aspect-shape square"></span><strong>Квадрат</strong><small>1024 × 1024</small></button>
+        <button type="button" data-w="1024" data-h="1536"><span class="aspect-shape portrait"></span><strong>Портрет</strong><small>1024 × 1536</small></button>
+        <button type="button" data-w="1536" data-h="1024"><span class="aspect-shape landscape"></span><strong>Пейзаж</strong><small>1536 × 1024</small></button>
+      </div>
+      <label class="field-label" for="seedInput">Seed <span class="label-hint">необязательно</span></label>
+      <input id="seedInput" class="text-input" type="number" min="0" max="2147483647" step="1" placeholder="Случайный при каждом запуске">
+      <div class="field-note"><strong>Быстрее:</strong> Qwen-Image 2.1 Uncensored Omni v0.2, GGUF Q5_K_M + Turbo LoRA, 8 шагов, CFG 1 — около минуты. <strong>Максимум:</strong> Noct-Q V4 Uncensored Realism, INT8 ConvRot, 25 шагов, CFG 3, euler/simple — фотореализм и сильнейшее следование промпту, но в несколько раз дольше. Русский запрос Gemma автоматически переведёт и обогатит для модели.</div>
+    </div>
+  </div>
+
+  <div class="drop-overlay" id="dropOverlay" hidden>
+    <div class="drop-box"><svg><use href="#i-send-file"></use></svg><strong>Отпусти файл — прикреплю</strong><span id="dropHint">Документы и изображения · до 50 МБ</span></div>
+  </div>
+
+  <input id="fileInput" type="file" multiple hidden>
+
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lightbox-close icon-btn" id="lightboxClose" type="button" aria-label="Закрыть"><svg><use href="#i-x"></use></svg></button>
+    <img id="lightboxImg" alt="Сгенерированная картинка">
+    <a class="lightbox-download" id="lightboxDownload" download><svg><use href="#i-download"></use></svg><span>Скачать оригинал</span></a>
+  </div>
+
+  <div class="toasts" id="toasts" aria-live="polite"></div>
+</body>
+</html>
