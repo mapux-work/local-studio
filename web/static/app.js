@@ -134,7 +134,7 @@
       },
       {
         key: "editor", name: "Qwen Edit 2511", badge: "Редактор", accent: "editor",
-        detail: "Rapid-AIO v23 · фото", stat: "правка фото",
+        detail: "Rapid-AIO v23 · фото", stat: "~1.5 мин",
         available: health ? Boolean(health.comfyui?.installed && imageTiers.editor) : true,
       },
     ] : [
@@ -368,6 +368,23 @@
         <button class="chat-delete" type="button" title="Удалить чат" aria-label="Удалить чат">${icon("trash")}</button>
       </div>`;
     }).join("");
+    revealActiveChat();
+  }
+
+  // Прокручиваем только историю и только если активный чат вышел за её видимую область.
+  // Сама колонка и карточка «Движки» при этом остаются на месте.
+  function revealActiveChat() {
+    const active = els.chatList.querySelector(".chat-item.active");
+    if (!active || !els.chatList.clientHeight) return;
+    const view = els.chatList.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    const insetTop = 4;
+    const insetBottom = 10;
+    if (item.top < view.top + insetTop) {
+      els.chatList.scrollTop -= (view.top + insetTop - item.top);
+    } else if (item.bottom > view.bottom - insetBottom) {
+      els.chatList.scrollTop += item.bottom - (view.bottom - insetBottom);
+    }
   }
 
   async function openChat(id, force = false) {
