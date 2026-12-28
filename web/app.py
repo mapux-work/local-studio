@@ -666,7 +666,7 @@ async def get_health() -> dict:
             "comfyui": {"running": False, "installed": (COMFY_PY.exists() and (local_engine.COMFY_DIR / "main.py").exists())},
         }
         try:
-            with httpx.Client(timeout=2.0) as client:
+            with httpx.Client(timeout=2.0, trust_env=False) as client:
                 version = client.get(f"{OLLAMA_URL}/api/version").json()
                 result["ollama"]["running"] = True
                 result["ollama"]["version"] = version.get("version")
@@ -681,7 +681,7 @@ async def get_health() -> dict:
         except Exception:
             pass
         try:
-            with httpx.Client(timeout=2.0) as client:
+            with httpx.Client(timeout=2.0, trust_env=False) as client:
                 stats = client.get(f"{COMFY_URL}/system_stats").json()
                 result["comfyui"]["running"] = True
                 result["comfyui"]["version"] = (stats.get("system") or {}).get("comfyui_version")
@@ -733,7 +733,7 @@ async def refine_image_prompt(prompt: str, editing: bool) -> tuple[str, bool, st
             "keep_alive": "5m",
             "options": {"num_ctx": TEXT_NUM_CTX, "num_predict": 420, "temperature": 0.25, "top_p": 0.9},
         }
-        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=5.0), trust_env=False) as client:
             response = await client.post(f"{OLLAMA_URL}/api/chat", json=payload)
             response.raise_for_status()
             data = response.json()
@@ -981,7 +981,7 @@ async def stream_completion(chat: dict, rows: list[dict], temperature: float, ma
         messages = await asyncio.to_thread(build_model_messages, rows)
         payload = _ollama_payload(messages, temperature, max_tokens, tier)
         timeout = httpx.Timeout(connect=8.0, read=None, write=30.0, pool=8.0)
-        async with httpx.AsyncClient(timeout=timeout) as client:
+        async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
             async with client.stream("POST", f"{OLLAMA_URL}/api/chat", json=payload) as response:
                 if response.status_code != 200:
                     body = (await response.aread()).decode("utf-8", "replace")[:1500]

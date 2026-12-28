@@ -25,7 +25,10 @@ DETACHED_PROCESS = 0x00000008
 
 def alive() -> bool:
     try:
-        with urlopen(f"{URL}/api/health", timeout=1.5) as response:
+        # /api/health опрашивает Ollama и ComfyUI; при холодном старте или спящем
+        # ComfyUI ответ может занять несколько секунд. Короткий таймаут давал
+        # ложное «сервер не поднялся», хотя uvicorn уже слушал порт.
+        with urlopen(f"{URL}/api/health", timeout=8.0) as response:
             return response.status == 200
     except Exception:
         return False
