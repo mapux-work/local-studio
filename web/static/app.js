@@ -330,6 +330,16 @@
     }
   }
 
+  function chatModelLabel(c) {
+    const isActiveDraft = c.id === state.chat?.id && !c.message_count;
+    if (c.mode === "image") {
+      const engine = c.last_engine || (isActiveDraft ? state.settings.image.engine : "turbo");
+      return engine === "max" ? "Картинки · Noct-Q V4" : "Картинки · Qwen Omni";
+    }
+    const tier = c.last_tier || (isActiveDraft ? state.settings.text.tier : "fast");
+    return tier === "quality" ? "Текст · Qwen3.8 27B" : "Текст · Gemma 4 12B";
+  }
+
   function renderChatList() {
     const visible = state.chats.filter((c) => c.message_count !== 0 || c.id === state.chat?.id);
     if (!visible.length) {
@@ -339,7 +349,7 @@
     els.chatList.innerHTML = visible.map((c) => {
       const active = c.id === state.chat?.id;
       const iconName = c.mode === "image" ? "image" : "chat";
-      const sub = c.mode === "image" ? "Картинки · Qwen" : "Текст · Gemma";
+      const sub = escapeHtml(chatModelLabel(c));
       return `<div class="chat-item ${active ? "active" : ""}" data-chat-id="${escapeAttr(c.id)}" data-chat-mode="${escapeAttr(c.mode)}" role="button" tabindex="0">
         <span class="chat-icon">${icon(iconName)}</span>
         <span class="chat-info"><span class="chat-title">${escapeHtml(c.title)}</span><span class="chat-sub">${sub}</span></span>
@@ -444,7 +454,7 @@
     els.fileInput.multiple = mode !== "image";
     if (mode === "image") {
       els.input.placeholder = "Опиши картинку словами… или прикрепи фото для правки";
-      els.composerHint.innerHTML = "Обычный текст — Gemma сама переведёт запрос для Qwen. Скрепка или перетаскивание — картинка-референс для редактирования.";
+      els.composerHint.textContent = imageComposerHint();
     } else {
       els.input.placeholder = "Напиши сообщение… Можно прикрепить файл или вставить локальный путь";
       els.composerHint.innerHTML = "Enter — отправить · Shift+Enter — новая строка. Файлы: скрепка или перетаскивание; локальный путь — в кавычках, с @ или отдельной строкой.";
@@ -452,6 +462,11 @@
     $$(".settings-group").forEach((group) => { group.hidden = group.dataset.for !== mode; });
     renderEngineCard();
     if (!state.messages.length) renderMessages();
+  }
+
+  function imageComposerHint() {
+    const target = state.settings.image.engine === "max" ? "Noct-Q V4" : "Qwen-Image Omni";
+    return `Обычный текст — Gemma 4 12B переведёт и обогатит запрос для ${target}. Скрепка или перетаскивание — картинка-референс для редактирования.`;
   }
 
   // ───────────────────────────── Messages rendering ─────────────────────────────
@@ -498,7 +513,8 @@
     const filename = meta.filename || "image.png";
     const wall = typeof meta.wall_sec === "number" ? `${Math.round(meta.wall_sec)} с` : "";
     const promptUsed = meta.prompt_used || meta.user_prompt || "";
-    const details = promptUsed ? `<details class="prompt-details"><summary>Промпт для Qwen${meta.translated ? " · переведён Gemma" : ""}</summary><div class="prompt-details-body">${escapeHtml(promptUsed)}</div></details>` : "";
+    const targetModel = isMax ? "Noct-Q V4" : "Qwen-Image Omni";
+    const details = promptUsed ? `<details class="prompt-details"><summary>Промпт для ${targetModel}${meta.translated ? " · переведён Gemma 4 12B" : ""}</summary><div class="prompt-details-body">${escapeHtml(promptUsed)}</div></details>` : "";
     return `<div class="msg assistant image-assistant ${isMax ? "max-mode" : ""}" data-msg-id="${escapeAttr(m.id)}">
       <div class="msg-avatar">${icon("image")}</div>
       <div class="msg-body">
@@ -999,7 +1015,8 @@
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
     renderEngineCard();
-    if (!state.messages.length) renderMessages();
+    if (state.mode === "image") els.composerHint.textContent = imageComposerHint();
+    if (!state.messages.length) { renderMessages(); renderChatList(); }
   }
 
   function openSettingsPanel() {

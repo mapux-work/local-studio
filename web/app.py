@@ -160,19 +160,54 @@ def create_chat(mode: str) -> dict:
     return {"id": chat_id, "mode": mode, "title": "Новый чат", "created_at": stamp, "updated_at": stamp}
 
 
+def chat_model_fields(mode: str, raw_meta: str | None) -> dict:
+    """Модель последнего ответа чата — для актуальной подписи в истории."""
+    try:
+        meta = json.loads(raw_meta or "{}")
+    except Exception:
+        meta = {}
+    model = str(meta.get("model") or meta.get("label") or "").lower()
+    if mode == "image":
+        engine = meta.get("engine")
+        if engine not in ("turbo", "max"):
+            # Старые сообщения Omni сохранялись без поля engine, новых без него не бывает.
+            engine = "max" if "noct" in model else ("turbo" if meta else None)
+        return {"last_engine": engine}
+    tier = meta.get("tier")
+    if tier not in ("fast", "quality"):
+        tier = "quality" if "qwen" in model or "qwen" in str(meta.get("label") or "").lower() else ("fast" if meta else None)
+    return {"last_tier": tier}
+
+
+def chat_row_to_dict(row: sqlite3.Row) -> dict:
+    item = dict(row)
+    raw_meta = item.pop("last_meta", None)
+    item.update(chat_model_fields(item["mode"], raw_meta))
+    return item
+
+
 def get_chat(chat_id: str) -> dict | None:
     with closing(db_open()) as conn:
-        row = conn.execute("SELECT * FROM chats WHERE id = ?", (chat_id,)).fetchone()
-    return dict(row) if row else None
+        row = conn.execute(
+            """SELECT c.*, (SELECT m.meta FROM messages m
+                            WHERE m.chat_id = c.id AND m.role = 'assistant'
+                            ORDER BY m.id DESC LIMIT 1) AS last_meta
+               FROM chats c WHERE c.id = ?""",
+            (chat_id,),
+        ).fetchone()
+    return chat_row_to_dict(row) if row else None
 
 
 def list_chats() -> list[dict]:
     with closing(db_open()) as conn:
         rows = conn.execute(
-            """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count
+            """SELECT c.*, (SELECT COUNT(*) FROM messages m WHERE m.chat_id = c.id) AS message_count,
+                      (SELECT m.meta FROM messages m
+                       WHERE m.chat_id = c.id AND m.role = 'assistant'
+                       ORDER BY m.id DESC LIMIT 1) AS last_meta
                FROM chats c ORDER BY c.updated_at DESC, c.created_at DESC"""
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [chat_row_to_dict(r) for r in rows]
 
 
 def clean_title(prompt: str) -> str:
