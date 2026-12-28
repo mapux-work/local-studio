@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Локальная студия</title>
-  <link rel="icon" href="/static/favicon.svg?v=20261228-7" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-7">
-  <script src="/static/app.js?v=20261228-7" defer></script>
+  <link rel="icon" href="/static/favicon.svg?v=20261228-8" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-8">
+  <script src="/static/app.js?v=20261228-8" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -74,6 +74,9 @@
             <button class="tier-btn quality" type="button" data-image-tier="max" title="Максимум качества: Noct-Q V4 Uncensored Realism, 25 шагов с CFG 3 — значительно медленнее">
               <svg><use href="#i-spark"></use></svg><span><strong>Максимум</strong><small>Noct-Q · 25 шагов</small></span>
             </button>
+            <button class="tier-btn ultra" type="button" data-image-tier="ultra" title="Ультра: Krea 2 Noct V4 Uncensored Realism, 16 шагов и повышенное разрешение 1536–2048 px. Только генерация с нуля, медленнее ради детализации">
+              <svg><use href="#i-wand"></use></svg><span><strong>Ультра</strong><small>Krea · 16 шагов</small></span>
+            </button>
           </div>
           <button class="ghost-btn" id="settingsBtn" type="button" aria-expanded="false"><svg><use href="#i-settings"></use></svg><span>Настройки</span></button>
         </div>
@@ -116,7 +119,7 @@
       </div>
       <label class="field-label" for="seedInput">Seed <span class="label-hint">необязательно</span></label>
       <input id="seedInput" class="text-input" type="number" min="0" max="2147483647" step="1" placeholder="Случайный при каждом запуске">
-      <div class="field-note"><strong>Быстрее:</strong> Qwen-Image 2.1 Uncensored Omni v0.2, GGUF Q5_K_M + Turbo LoRA, 8 шагов, CFG 1 — около минуты. <strong>Максимум:</strong> Noct-Q V4 Uncensored Realism, INT8 ConvRot, 25 шагов, CFG 3, euler/simple — фотореализм и сильнейшее следование промпту, но в несколько раз дольше. Русский запрос Gemma автоматически переведёт и обогатит для модели.</div>
+      <div class="field-note"><strong>Быстрее:</strong> Qwen-Image 2.1 Uncensored Omni v0.2, GGUF Q5_K_M + Turbo LoRA, 8 шагов, CFG 1 — около минуты. <strong>Максимум:</strong> Noct-Q V4 Uncensored Realism, INT8 ConvRot, 25 шагов, CFG 3, euler/simple — фотореализм и сильное следование промпту. <strong>Ультра:</strong> Krea 2 Noct V4 Uncensored Realism, INT8 ConvRot, 16 шагов, CFG 1, euler/simple — живая фотографика и максимум деталей; пресеты автоматически поднимаются до 1536×1536, 1536×2048 или 2048×1536. Рисует только с нуля, правка по фото — в «Максимум» или «Быстрее». Русский запрос Gemma 4 12B автоматически переведёт и обогатит для выбранной модели.</div>
     </div>
   </div>
 

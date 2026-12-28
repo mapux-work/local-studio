@@ -4,7 +4,7 @@
 
 .DESCRIPTION
     По умолчанию ставит полный набор: Git, Python 3.12, Ollama, Chrome, ComfyUI,
-    ComfyUI-GGUF, четыре модели для картинок, две текстовые модели Ollama,
+    ComfyUI-GGUF, модели Omni, Noct-Q V4 и Krea 2 Noct V4, две текстовые модели Ollama,
     окружение веб-интерфейса, config.json и ярлык на рабочем столе.
     Веса не входят в репозиторий: скрипт скачивает их в ваши папки моделей.
     Повторный запуск безопасен: готовые файлы проверяются по SHA-256 и пропускаются.
@@ -21,6 +21,7 @@ param(
     [switch]$SkipApps,
     [switch]$SkipTextModels,
     [switch]$SkipImageModels,
+    [switch]$SkipUltraModel,
     [switch]$NoShortcut,
     [switch]$NoLaunch
 )
@@ -310,9 +311,9 @@ try {
     $comfyDrive = [IO.Path]::GetPathRoot($ComfyDir)
     $freeGb = (New-Object IO.DriveInfo($comfyDrive)).AvailableFreeSpace / 1GB
     $recommended = 20
-    if (-not $SkipTextModels -and -not $SkipImageModels) { $recommended = 75 }
+    if (-not $SkipTextModels -and -not $SkipImageModels) { $recommended = if ($SkipUltraModel) { 75 } else { 100 } }
     if (-not $SkipTextModels -and $SkipImageModels) { $recommended = 30 }
-    if ($SkipTextModels -and -not $SkipImageModels) { $recommended = 45 }
+    if ($SkipTextModels -and -not $SkipImageModels) { $recommended = if ($SkipUltraModel) { 45 } else { 65 } }
     if ($freeGb -lt $recommended) {
         Write-Warn "На $comfyDrive свободно $([math]::Round($freeGb,1)) ГБ. Для выбранных режимов рекомендуется минимум около $recommended ГБ с запасом на загрузки и временные файлы."
     } else {
@@ -383,14 +384,18 @@ try {
     # 5. Веса картинок
     if (-not $SkipImageModels) {
         Write-Step '5/7 · Картиночные модели: скачивание и SHA-256'
-        Write-Info 'Всего около 23,7 ГБ. Файлы не входят в репозиторий; загрузка идёт с Hugging Face.'
+        Write-Info $(if ($SkipUltraModel) { 'Базовые файлы картинок: около 23,7 ГБ.' } else { 'Всего около 42,7 ГБ: Omni Turbo, Noct-Q V4 и Krea 2 Noct V4 Ultra. Файлы не входят в репозиторий; загрузка идёт с Hugging Face.' })
         $models = @(
             @{ Name = 'qwen3vl_8b_int8_convrot.safetensors'; Dir = 'text_encoders'; Size = [long]9350798360; Sha = '8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f'; Url = 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/text_encoders/qwen3vl_8b_int8_convrot.safetensors' },
             @{ Name = 'qwen_image_2.1_vae_bf16.safetensors'; Dir = 'vae'; Size = [long]675509688; Sha = 'bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9'; Url = 'https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors' },
             @{ Name = 'qwen-image-2.1-omni-v0.2-Q5_K_M.gguf'; Dir = 'diffusion_models'; Size = [long]5212543776; Sha = 'c8ec653e716b9207287a4ec59b8293f67640a62f0ff370e7b1dc6ca9f058ad41'; Url = 'https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized/resolve/main/omni_v0.2/qwen-image-2.1-omni-v0.2-Q5_K_M.gguf' },
             @{ Name = 'chatrlabs-omni-turbo-v0.2-8step-fp32.safetensors'; Dir = 'loras'; Size = [long]671150696; Sha = 'cc3ede9ea9c73f37c599a1de3f19406c5a243ea0646a5efe7123d5ae8e8c2aa4'; Url = 'https://huggingface.co/chatrlabs/Qwen-Image-2.1-Uncensored-Omni-Quantized/resolve/main/omni_v0.2/chatrlabs-omni-turbo-v0.2-8step-fp32.safetensors' },
             @{ Name = 'NoctQ_V4_int8_convrot.safetensors'; Dir = 'diffusion_models'; Size = [long]7256784368; Sha = '4d92d5538253ab36e6a73b056cce5f697950f4303cb9e6686a3198d0ea13f9e8'; Url = 'https://huggingface.co/Noctaluna/Noct-Q-Uncensored-Qwen-Image-2.1/resolve/main/NoctQ_V4_int8_convrot.safetensors' }
+            @{ Name = 'KreaNoct_V4_int8_convrot.safetensors'; Dir = 'diffusion_models'; Size = [long]13492706520; Sha = '03622b92c5631870c40426c0dfd3c98b1db33b662140b1e4000210d62f518e2a'; Url = 'https://huggingface.co/Noctaluna/Krea2-Noct-Uncensored/resolve/main/KreaNoct_V4_int8_convrot.safetensors'; Ultra = $true }
+            @{ Name = 'qwen3vl_4b_fp8_scaled.safetensors'; Dir = 'text_encoders'; Size = [long]5242467968; Sha = '54bd5144df0bbc25dd6ccadfcb826b521445a1b06ae5a42570bdd2974ca87094'; Url = 'https://huggingface.co/Comfy-Org/Krea-2/resolve/main/text_encoders/qwen3vl_4b_fp8_scaled.safetensors'; Ultra = $true }
+            @{ Name = 'qwen_image_vae.safetensors'; Dir = 'vae'; Size = [long]253806246; Sha = 'a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f'; Url = 'https://huggingface.co/Comfy-Org/Krea-2/resolve/main/vae/qwen_image_vae.safetensors'; Ultra = $true }
         )
+        if ($SkipUltraModel) { $models = @($models | Where-Object { -not $_.Ultra }) }
         foreach ($model in $models) { Ensure-ComfyModel -Model $model }
     } else {
         Write-Step '5/7 · Картиночные модели пропущены (-SkipImageModels)'

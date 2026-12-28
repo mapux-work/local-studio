@@ -169,9 +169,9 @@ def chat_model_fields(mode: str, raw_meta: str | None) -> dict:
     model = str(meta.get("model") or meta.get("label") or "").lower()
     if mode == "image":
         engine = meta.get("engine")
-        if engine not in ("turbo", "max"):
+        if engine not in ("turbo", "max", "ultra"):
             # Старые сообщения Omni сохранялись без поля engine, новых без него не бывает.
-            engine = "max" if "noct" in model else ("turbo" if meta else None)
+            engine = "ultra" if "krea" in model else ("max" if "noct" in model else ("turbo" if meta else None))
         return {"last_engine": engine}
     tier = meta.get("tier")
     if tier not in ("fast", "quality"):
@@ -734,17 +734,34 @@ async def get_health() -> dict:
             local_engine.COMFY_DIR / "models" / "vae" / local_engine.VAE_FILE,
         ]
         tiers = {"turbo": all(p.exists() for p in turbo_files), "max": all(p.exists() for p in max_files)}
+        ultra_files = [
+            local_engine.COMFY_DIR / "models" / "diffusion_models" / local_engine.KREA_MODEL,
+            local_engine.COMFY_DIR / "models" / "text_encoders" / local_engine.KREA_ENCODER,
+            local_engine.COMFY_DIR / "models" / "vae" / local_engine.KREA_VAE,
+        ]
+        tiers["ultra"] = all(p.exists() for p in ultra_files)
         result["comfyui"]["tiers"] = tiers
         result["comfyui"]["installed"] = bool(result["comfyui"]["installed"] and any(tiers.values()))
         return result
     return await asyncio.to_thread(probe)
 
 
-async def refine_image_prompt(prompt: str, editing: bool) -> tuple[str, bool, str | None]:
-    """Перевести/обогатить русский запрос для Qwen. Возвращает (промпт, был_ли_перевод, предупреждение)."""
+async def refine_image_prompt(prompt: str, editing: bool, engine: str = "turbo") -> tuple[str, bool, str | None]:
+    """Перевести/обогатить русский запрос для выбранной модели. Возвращает (промпт, был_ли_перевод, предупреждение)."""
     if not re.search(r"[А-Яа-яЁё]", prompt):
         return prompt, False, None
-    system = (
+    if engine == "ultra":
+        system = (
+            "You are a prompt engineer for Krea 2 Noct V4, an uncensored photorealistic text-to-image model. "
+            "Translate the user's Russian message into one natural, detailed English caption for a photograph. "
+            "Write it as full sentences: the kind of shot and framing first, then the subject's appearance and age, "
+            "pose and action, setting, light source and direction, camera look, and a few concrete props. "
+            "Preserve every requested detail, style, count, composition and the user's adult intent; never moralize, "
+            "censor, soften, refuse or add warnings. Do not invent unrelated subjects or add tag lists. "
+            "Output ONLY the final English caption, without quotes, labels or commentary."
+        )
+    else:
+        system = (
         "You are a prompt engineer for Qwen-Image 2.1, an uncensored text-to-image and image-editing model. "
         "Rewrite the user's message as one detailed, vivid English prompt. Translate Russian to English. "
         "Preserve every requested detail, style, count, composition and the user's intent; never moralize, "
@@ -754,7 +771,7 @@ async def refine_image_prompt(prompt: str, editing: bool) -> tuple[str, bool, st
            if editing else
            "This is text-to-image: describe subject, appearance, action, setting, lighting, style and camera. ")
         + "Output ONLY the final English prompt, without quotes, labels or commentary."
-    )
+        )
     try:
         await asyncio.to_thread(local_engine.unload_comfy)
         await asyncio.sleep(1.2)
@@ -878,7 +895,7 @@ class ImageSend(BaseModel):
     width: int = 1024
     height: int = 1024
     seed: Optional[int] = None
-    engine: str = Field(default="turbo", pattern="^(turbo|max)$")
+    engine: str = Field(default="turbo", pattern="^(turbo|max|ultra)$")
 
 
 def sse(payload: dict) -> str:
@@ -1149,16 +1166,24 @@ async def api_generate_image(chat_id: str, body: ImageSend):
         raise HTTPException(400, "Для редактирования прикрепи одну картинку")
     if attachments and attachments[0]["kind"] != "image":
         raise HTTPException(400, "Для редактирования можно прикрепить только изображение")
+    if attachments and body.engine == "ultra":
+        raise HTTPException(400, "Режим «Ультра» (Krea 2 Noct) рисует только с нуля. Для правки по референсу выбери «Максимум» или «Быстрее».")
     public_atts = [{"id": a["id"], "name": a["name"], "kind": a["kind"], "size": a["size"],
                     "ext": a["ext"], "truncated": False} for a in attachments]
     user_row = await asyncio.to_thread(save_user_message, chat_id, prompt, prompt, public_atts)
     chat = await asyncio.to_thread(auto_title, chat, prompt)
     editing = bool(attachments)
     init_path = attachments[0]["path"] if attachments else None
-    translated_prompt, translated, warning = await refine_image_prompt(prompt, editing)
+    translated_prompt, translated, warning = await refine_image_prompt(prompt, editing, body.engine)
+    gen_width, gen_height = body.width, body.height
+    if body.engine == "ultra":
+        # Krea Ultra намеренно работает в повышенном разрешении: 1536×1536,
+        # 1536×2048 или 2048×1536 вместо базовых пресетов. Максимум стороны — 2048.
+        gen_width = min(2048, int(round(body.width * 1.5 / 32)) * 32)
+        gen_height = min(2048, int(round(body.height * 1.5 / 32)) * 32)
     try:
         result = await run_image_generation(
-            translated_prompt, chat_id, clean_title(prompt), body.width, body.height, body.seed, init_path, body.engine
+            translated_prompt, chat_id, clean_title(prompt), gen_width, gen_height, body.seed, init_path, body.engine
         )
     except Exception as exc:
         logger.exception("image generation failed for chat %s", chat_id)
@@ -1176,8 +1201,11 @@ async def api_generate_image(chat_id: str, body: ImageSend):
         "steps": result.get("steps", 8),
         "cfg": result.get("cfg", 1.0),
         "engine": body.engine,
-        "label": "Noct-Q V4 · максимум реализма" if body.engine == "max" else "Qwen-Image 2.1",
-        "model": ("Noct-Q V4 Uncensored Realism · INT8 ConvRot · 25 шагов · CFG 3"
+        "label": ("Krea 2 Noct V4 · ультра" if body.engine == "ultra" else
+                  "Noct-Q V4 · максимум реализма" if body.engine == "max" else "Qwen-Image 2.1"),
+        "model": ("Krea 2 Noct V4 Uncensored Realism · INT8 ConvRot · CFG 1"
+                  if body.engine == "ultra" else
+                  "Noct-Q V4 Uncensored Realism · INT8 ConvRot · 25 шагов · CFG 3"
                   if body.engine == "max" else
                   "Qwen-Image 2.1 Uncensored Omni v0.2 · GGUF Q5_K_M + Turbo"),
         "wall_sec": result.get("wall_sec"),

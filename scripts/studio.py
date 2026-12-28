@@ -75,6 +75,9 @@ NOCT_MODEL = "NoctQ_V4_int8_convrot.safetensors"
 NOCT_NEGATIVE = ("artifacts, gpt-image, washed-out colors, low quality, low resolution, AI slop, "
                  "deviantart, sloppy lines, rough sketch, blurry, indistinct, missing fingers, "
                  "badly drawn hands, wrong number of fingers")
+KREA_MODEL = "KreaNoct_V4_int8_convrot.safetensors"
+KREA_ENCODER = "qwen3vl_4b_fp8_scaled.safetensors"
+KREA_VAE = "qwen_image_vae.safetensors"
 TURBO_LORA = "chatrlabs-omni-turbo-v0.2-8step-fp32.safetensors"
 TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
 VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
@@ -360,6 +363,16 @@ def ensure_comfy() -> None:
 
 
 def check_image_dependencies(backend: str, engine: str = "turbo") -> None:
+    if engine == "ultra":
+        expected = {
+            COMFY_DIR / "models" / "diffusion_models" / KREA_MODEL: f"модель ultra ({KREA_MODEL})",
+            COMFY_DIR / "models" / "text_encoders" / KREA_ENCODER: "энкодер Krea 2 Qwen3-VL 4B FP8",
+            COMFY_DIR / "models" / "vae" / KREA_VAE: "VAE Krea 2 qwen_image_vae",
+        }
+        missing = [f"{label}: {path}" for path, label in expected.items() if not path.is_file()]
+        if missing:
+            raise RuntimeError("Не хватает файлов для режима «Ультра»:\n" + "\n".join(missing))
+        return
     if engine == "max":
         model_file = NOCT_MODEL
     else:
@@ -385,6 +398,12 @@ def model_chain(backend: str, use_turbo: bool, lora_loader: str, width: int, hei
         nodes["10"] = {
             "class_type": "UNETLoader",
             "inputs": {"unet_name": NOCT_MODEL, "weight_dtype": "default"},
+        }
+        return nodes, "10"
+    if engine == "ultra":
+        nodes["10"] = {
+            "class_type": "UNETLoader",
+            "inputs": {"unet_name": KREA_MODEL, "weight_dtype": "default"},
         }
         return nodes, "10"
     if backend == "gguf":
@@ -422,13 +441,45 @@ def model_chain(backend: str, use_turbo: bool, lora_loader: str, width: int, hei
 def build_workflow(args, prompt: str, negative: str, width: int, height: int, seed: int,
                    save_prefix: str, ref_image: str | None) -> dict:
     is_max = args.engine == "max"
-    use_turbo = (not args.no_turbo) and not is_max
-    steps = args.steps if args.steps is not None else (25 if is_max else (8 if use_turbo else 35))
-    cfg = args.cfg if args.cfg is not None else (3.0 if is_max else (1.0 if use_turbo else 5.0))
+    is_ultra = args.engine == "ultra"
+    use_turbo = (not args.no_turbo) and not is_max and not is_ultra
+    steps = args.steps if args.steps is not None else (16 if is_ultra else (25 if is_max else (8 if use_turbo else 35)))
+    cfg = args.cfg if args.cfg is not None else (1.0 if is_ultra else (3.0 if is_max else (1.0 if use_turbo else 5.0)))
     loader = args.lora_loader or ("standard" if ref_image else "bypass")
     nodes, model_id = model_chain(args.backend, use_turbo, loader, width, height, args.engine)
-    sampler = args.sampler or ("euler" if is_max else "er_sde")
+    sampler = args.sampler or ("euler" if (is_max or is_ultra) else "er_sde")
     scheduler = args.scheduler or "simple"
+    if is_ultra:
+        # Krea 2 Noct V4: официальный Krea-2 граф с CLIPLoader type=krea2 и zero-out negative.
+        nodes["3"] = {
+            "class_type": "CLIPLoader",
+            "inputs": {"clip_name": KREA_ENCODER, "type": "krea2", "device": "default"},
+        }
+        nodes["4"] = {"class_type": "VAELoader", "inputs": {"vae_name": KREA_VAE}}
+        nodes["5"] = {"class_type": "CLIPTextEncode", "inputs": {"clip": ["3", 0], "text": prompt}}
+        nodes["6"] = {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}}
+        nodes["9"] = {
+            "class_type": "EmptyLatentImage",
+            "inputs": {"width": width, "height": height, "batch_size": 1},
+        }
+        nodes["14"] = {
+            "class_type": "KSampler",
+            "inputs": {
+                "model": [model_id, 0],
+                "positive": ["5", 0],
+                "negative": ["6", 0],
+                "latent_image": ["9", 0],
+                "seed": seed,
+                "steps": steps,
+                "cfg": cfg,
+                "sampler_name": sampler,
+                "scheduler": scheduler,
+                "denoise": 1.0,
+            },
+        }
+        nodes["15"] = {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["4", 0]}}
+        nodes["16"] = {"class_type": "SaveImage", "inputs": {"images": ["15", 0], "filename_prefix": save_prefix}}
+        return nodes
     nodes["3"] = {
         "class_type": "CLIPLoader",
         "inputs": {"clip_name": TEXT_ENCODER, "type": "qwen_image", "device": "default"},
@@ -547,7 +598,12 @@ def cmd_image(args) -> int:
     if not (256 <= args.width <= 2048 and 256 <= args.height <= 2048):
         raise SystemExit("width и height должны быть в диапазоне 256..2048")
     out_dir = resolve_output_dir(args.output_dir)
-    if args.engine != "max" and args.backend == "int8" and not args.no_turbo:
+    if args.engine == "ultra" and args.init_image:
+        raise SystemExit(
+            "Режим «Ультра» (Krea 2 Noct) умеет рисовать только с нуля. "
+            "Для редактирования по референсу выбери «Максимум» (Noct-Q V4) или «Быстрее» (Omni)."
+        )
+    if args.engine == "turbo" and args.backend == "int8" and not args.no_turbo:
         raise SystemExit(
             "INT8-вариант несовместим с Turbo LoRA в этой версии ComfyUI (часть слоёв пропускается). "
             "Используй backend=gguf (по умолчанию) либо добавь --no-turbo для обычных 35 шагов."
@@ -617,7 +673,8 @@ def cmd_image(args) -> int:
                             "width": width, "height": height, "wall_sec": wall,
                             "prompt_id": result["prompt_id"], "steps": workflow["14"]["inputs"]["steps"],
                             "cfg": workflow["14"]["inputs"]["cfg"],
-                            "model": "noct-q-v4-int8" if args.engine == "max" else f"omni-v0.2-{args.backend}"})
+                            "model": ("krea2-noct-v4-int8-ultra" if args.engine == "ultra" else
+                                      "noct-q-v4-int8" if args.engine == "max" else f"omni-v0.2-{args.backend}")})
         log_event("image", count=len(results), seed=seed, width=width, height=height,
                   wall_sec=wall, prompt_id=result["prompt_id"],
                   paths=[r["path"] for r in results])
@@ -725,8 +782,8 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("--no-turbo", action="store_true")
     image.add_argument("--lora-loader", choices=["bypass", "standard"], default=None)
     image.add_argument("--backend", choices=["gguf", "int8"], default="gguf")
-    image.add_argument("--engine", choices=["turbo", "max"], default="turbo",
-                       help="turbo — Omni v0.2 8 шагов; max — Noct-Q V4 25 шагов, максимум качества/реализма")
+    image.add_argument("--engine", choices=["turbo", "max", "ultra"], default="turbo",
+                       help="turbo — Omni v0.2 8 шагов; max — Noct-Q V4 25 шагов; ultra — Krea 2 Noct V4 16 шагов (только генерация с нуля)")
     image.add_argument("--timeout", type=float, default=3600)
     image.set_defaults(func=cmd_image)
 
