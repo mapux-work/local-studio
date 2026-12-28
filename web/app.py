@@ -153,7 +153,7 @@ def init_db() -> None:
         if "'voice'" not in schema:
             backup = STUDIO_DIR / "_backup" / ("studio-before-media-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".db")
             backup.parent.mkdir(parents=True, exist_ok=True)
-            with closing(sqlite3.connect(str(DB_PATH))) as dst:
+            with closing(sqlite3.connect(str(backup))) as dst:
                 conn.backup(dst)
             conn.execute("PRAGMA foreign_keys = OFF")
             conn.executescript(
