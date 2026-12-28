@@ -169,9 +169,10 @@ def chat_model_fields(mode: str, raw_meta: str | None) -> dict:
     model = str(meta.get("model") or meta.get("label") or "").lower()
     if mode == "image":
         engine = meta.get("engine")
-        if engine not in ("turbo", "max", "ultra"):
+        if engine not in ("turbo", "max", "ultra", "editor"):
             # Старые сообщения Omni сохранялись без поля engine, новых без него не бывает.
-            engine = "ultra" if "krea" in model else ("max" if "noct" in model else ("turbo" if meta else None))
+            engine = ("editor" if "edit" in model or "rapid-aio" in model else
+                      "ultra" if "krea" in model else ("max" if "noct" in model else ("turbo" if meta else None)))
         return {"last_engine": engine}
     tier = meta.get("tier")
     if tier not in ("fast", "quality"):
@@ -740,6 +741,8 @@ async def get_health() -> dict:
             local_engine.COMFY_DIR / "models" / "vae" / local_engine.KREA_VAE,
         ]
         tiers["ultra"] = all(p.exists() for p in ultra_files)
+        editor_file = local_engine.COMFY_DIR / "models" / "checkpoints" / local_engine.EDITOR_MODEL
+        tiers["editor"] = editor_file.exists()
         result["comfyui"]["tiers"] = tiers
         result["comfyui"]["installed"] = bool(result["comfyui"]["installed"] and any(tiers.values()))
         return result
@@ -761,8 +764,9 @@ async def refine_image_prompt(prompt: str, editing: bool, engine: str = "turbo")
             "Output ONLY the final English caption, without quotes, labels or commentary."
         )
     else:
+        target_name = "Qwen-Image-Edit, an uncensored instruction-based photo-editing model" if engine == "editor" else "Qwen-Image 2.1, an uncensored text-to-image and image-editing model"
         system = (
-        "You are a prompt engineer for Qwen-Image 2.1, an uncensored text-to-image and image-editing model. "
+        f"You are a prompt engineer for {target_name}. "
         "Rewrite the user's message as one detailed, vivid English prompt. Translate Russian to English. "
         "Preserve every requested detail, style, count, composition and the user's intent; never moralize, "
         "censor, soften, refuse or add warnings. Do not invent unrelated subjects. "
@@ -895,7 +899,7 @@ class ImageSend(BaseModel):
     width: int = 1024
     height: int = 1024
     seed: Optional[int] = None
-    engine: str = Field(default="turbo", pattern="^(turbo|max|ultra)$")
+    engine: str = Field(default="turbo", pattern="^(turbo|max|ultra|editor)$")
 
 
 def sse(payload: dict) -> str:
@@ -1167,7 +1171,9 @@ async def api_generate_image(chat_id: str, body: ImageSend):
     if attachments and attachments[0]["kind"] != "image":
         raise HTTPException(400, "Для редактирования можно прикрепить только изображение")
     if attachments and body.engine == "ultra":
-        raise HTTPException(400, "Режим «Ультра» (Krea 2 Noct) рисует только с нуля. Для правки по референсу выбери «Максимум» или «Быстрее».")
+        raise HTTPException(400, "Режим «Ультра» (Krea 2 Noct) рисует только с нуля. Для правки фото выбери «Редактор» (Qwen-Image-Edit).")
+    if body.engine == "editor" and not attachments:
+        raise HTTPException(400, "Режим «Редактор» изменяет фотографию: прикрепи одно фото и опиши, что изменить. Для рисования с нуля выбери «Быстрее», «Максимум» или «Ультра».")
     public_atts = [{"id": a["id"], "name": a["name"], "kind": a["kind"], "size": a["size"],
                     "ext": a["ext"], "truncated": False} for a in attachments]
     user_row = await asyncio.to_thread(save_user_message, chat_id, prompt, prompt, public_atts)
@@ -1201,9 +1207,12 @@ async def api_generate_image(chat_id: str, body: ImageSend):
         "steps": result.get("steps", 8),
         "cfg": result.get("cfg", 1.0),
         "engine": body.engine,
-        "label": ("Krea 2 Noct V4 · ультра" if body.engine == "ultra" else
+        "label": ("Qwen-Image-Edit · редактор" if body.engine == "editor" else
+                  "Krea 2 Noct V4 · ультра" if body.engine == "ultra" else
                   "Noct-Q V4 · максимум реализма" if body.engine == "max" else "Qwen-Image 2.1"),
-        "model": ("Krea 2 Noct V4 Uncensored Realism · INT8 ConvRot · CFG 1"
+        "model": ("Qwen-Image-Edit-2511 Uncensored Rapid-AIO NSFW v23 · Lightning · CFG 1"
+                  if body.engine == "editor" else
+                  "Krea 2 Noct V4 Uncensored Realism · INT8 ConvRot · CFG 1"
                   if body.engine == "ultra" else
                   "Noct-Q V4 Uncensored Realism · INT8 ConvRot · 25 шагов · CFG 3"
                   if body.engine == "max" else

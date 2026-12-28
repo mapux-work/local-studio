@@ -111,7 +111,7 @@
     els.engineCard.classList.toggle("image-mode", isImage);
     els.engineModeLabel.textContent = isImage ? "Картинки" : "Текст";
     const selected = isImage
-      ? (["max", "ultra"].includes(state.settings.image.engine) ? state.settings.image.engine : "turbo")
+      ? (["max", "ultra", "editor"].includes(state.settings.image.engine) ? state.settings.image.engine : "turbo")
       : (state.settings.text.tier === "quality" ? "quality" : "fast");
     const health = state.health;
     const textTiers = health?.ollama?.tiers || {};
@@ -131,6 +131,11 @@
         key: "ultra", name: "Krea 2 Noct V4", badge: "Ультра", accent: "ultra",
         detail: "16 шагов · Hi-Res", stat: "2–3 мин",
         available: health ? Boolean(health.comfyui?.installed && imageTiers.ultra) : true,
+      },
+      {
+        key: "editor", name: "Qwen Edit 2511", badge: "Редактор", accent: "editor",
+        detail: "Rapid-AIO v23 · фото", stat: "правка фото",
+        available: health ? Boolean(health.comfyui?.installed && imageTiers.editor) : true,
       },
     ] : [
       {
@@ -339,6 +344,7 @@
     const isActiveDraft = c.id === state.chat?.id && !c.message_count;
     if (c.mode === "image") {
       const engine = c.last_engine || (isActiveDraft ? state.settings.image.engine : "turbo");
+      if (engine === "editor") return "Картинки · Qwen Edit";
       if (engine === "ultra") return "Картинки · Krea Ultra";
       return engine === "max" ? "Картинки · Noct-Q V4" : "Картинки · Qwen Omni";
     }
@@ -447,6 +453,7 @@
 
   function applyModeUI() {
     const mode = state.mode;
+    document.body.classList.toggle("studio-image-mode", mode === "image");
     $$(".mode-tab").forEach((tab) => {
       const active = tab.dataset.mode === mode;
       tab.classList.toggle("active", active);
@@ -459,7 +466,7 @@
     els.fileInput.accept = mode === "image" ? "image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff" : "";
     els.fileInput.multiple = mode !== "image";
     if (mode === "image") {
-      els.input.placeholder = "Опиши картинку словами… или прикрепи фото для правки";
+      els.input.placeholder = state.settings.image.engine === "editor" ? "Прикрепи фото и напиши, что заменить или изменить…" : "Опиши картинку словами… или прикрепи фото для правки";
       els.composerHint.textContent = imageComposerHint();
     } else {
       els.input.placeholder = "Напиши сообщение… Можно прикрепить файл или вставить локальный путь";
@@ -472,8 +479,11 @@
 
   function imageComposerHint() {
     const engine = state.settings.image.engine;
+    if (engine === "editor") {
+      return "Редактор — Qwen-Image-Edit 2511: прикрепи фото и напиши словами, что заменить, убрать или добавить. Он сохраняет сцену и меняет только запрошенное. Для рисования с нуля выбери «Быстрее», «Максимум» или «Ультра».";
+    }
     if (engine === "ultra") {
-      return "Ультра — Krea 2 Noct V4: Gemma 4 12B переведёт и обогатит запрос для живой фотореалистичной съёмки. Рисует только с нуля и в повышенном разрешении; правка по фото — в режимах «Максимум» или «Быстрее».";
+      return "Ультра — Krea 2 Noct V4: рисует только с нуля и в повышенном разрешении. Прикрепи фото — студия сама переключит специализированный «Редактор» Qwen-Image-Edit.";
     }
     const target = engine === "max" ? "Noct-Q V4" : "Qwen-Image Omni";
     return `Обычный текст — Gemma 4 12B переведёт и обогатит запрос для ${target}. Скрепка или перетаскивание — картинка-референс для редактирования.`;
@@ -518,15 +528,16 @@
     const meta = m.meta || {};
     const isMax = meta.engine === "max";
     const isUltra = meta.engine === "ultra";
-    const author = meta.label || (isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image 2.1");
-    const chip = `локально${meta.edited ? " · редактирование" : ""}${isUltra ? " · ультра" : isMax ? " · максимум" : ""}`;
+    const isEditor = meta.engine === "editor";
+    const author = meta.label || (isEditor ? "Qwen-Image-Edit · редактор" : isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image 2.1");
+    const chip = `локально${meta.edited ? " · редактирование" : ""}${isEditor ? "" : isUltra ? " · ультра" : isMax ? " · максимум" : ""}`;
     const url = meta.image_url || "";
     const filename = meta.filename || "image.png";
     const wall = typeof meta.wall_sec === "number" ? `${Math.round(meta.wall_sec)} с` : "";
     const promptUsed = meta.prompt_used || meta.user_prompt || "";
-    const targetModel = isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image Omni";
+    const targetModel = isEditor ? "Qwen-Image-Edit 2511" : isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image Omni";
     const details = promptUsed ? `<details class="prompt-details"><summary>Промпт для ${targetModel}${meta.translated ? " · переведён Gemma 4 12B" : ""}</summary><div class="prompt-details-body">${escapeHtml(promptUsed)}</div></details>` : "";
-    return `<div class="msg assistant image-assistant ${isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" data-msg-id="${escapeAttr(m.id)}">
+    return `<div class="msg assistant image-assistant ${isEditor ? "editor-mode" : isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" data-msg-id="${escapeAttr(m.id)}">
       <div class="msg-avatar">${icon("image")}</div>
       <div class="msg-body">
         <div class="msg-author">${escapeHtml(author)} <span class="local-chip">${chip}</span></div>
@@ -550,20 +561,23 @@
       const engine = state.settings.image.engine;
       const isMax = engine === "max";
       const isUltra = engine === "ultra";
-      const hero = isUltra
-        ? '<span class="ultra-text">Krea 2 Noct V4 Uncensored Realism</span> · 16 шагов · CFG 1 · высокое разрешение 1536–2048 px. Живой фотореализм, естественный свет и детализация; генерация дольше обычной. Можно писать по-русски. Ультра рисует только с нуля — для правки по фото выбери «Максимум» или «Быстрее».'
+      const isEditor = engine === "editor";
+      const hero = isEditor
+        ? '<span class="editor-text">Qwen-Image-Edit 2511 Uncensored Rapid-AIO NSFW v23</span> · специализированный редактор фотографий. Прикрепи снимок скрепкой или перетащи его сюда, затем напиши, что изменить: «замени кота на человека», «убери лишний предмет», «добавь…». Редактор старается сохранить фон, ракурс, свет и всё, что не просили менять. Рисовать с нуля он не умеет — для этого есть «Быстрее», «Максимум» и «Ультра».'
+        : isUltra
+        ? '<span class="ultra-text">Krea 2 Noct V4 Uncensored Realism</span> · 16 шагов · CFG 1 · высокое разрешение 1536–2048 px. Живой фотореализм, естественный свет и детализация; генерация дольше обычной. Можно писать по-русски. Ультра рисует только с нуля — прикрепи фото, и студия сама включит специализированный «Редактор».'
         : isMax
         ? '<span class="warm-text">Noct-Q V4 Uncensored Realism</span> · 25 шагов · CFG 3. Фотореализм и максимум качества, генерация дольше. Можно писать по-русски. Прикрепи картинку — и она станет референсом для правки.'
         : '<span class="warm-text">Qwen-Image 2.1 Uncensored</span> · 8 шагов · Turbo. Можно писать по-русски. Прикрепи картинку — и она станет референсом для правки.';
       return `<div class="empty-state">
         <div class="orb image-orb">${icon("image")}</div>
-        <h1 class="empty-title">Опиши словами — ${isUltra ? "Krea Ultra" : isMax ? "Noct-Q" : "Qwen"} нарисует</h1>
+        <h1 class="empty-title">${isEditor ? "Прикрепи фото — Редактор изменит" : `Опиши словами — ${isUltra ? "Krea Ultra" : isMax ? "Noct-Q" : "Qwen"} нарисует`}</h1>
         <p class="empty-sub">${hero}</p>
-        <div class="suggestions image-suggestions">
+        ${isEditor ? "" : `<div class="suggestions image-suggestions">
           <button class="suggestion" type="button" data-suggest="Рыжий кот-инженер в круглых синих очках сидит за деревянным верстаком с ноутбуком в уютной мастерской, тёплый свет лампы, фотореалистично"><span class="suggestion-icon">${icon("wand")}</span><span>Рыжий кот-инженер в синих очках за ноутбуком<small>Фотореализм · 1024 × 1024</small></span></button>
           <button class="suggestion" type="button" data-suggest="Уютная книжная лавка внутри старого маяка в штормовую ночь, золотые лампы, дождь стекает по высоким окнам, пушистый кот спит на стопке книг, кинематографичный свет"><span class="suggestion-icon">${icon("image")}</span><span>Книжная лавка внутри старого маяка<small>Атмосфера · портрет</small></span></button>
           <button class="suggestion" type="button" data-suggest="Портрет вымышленной взрослой женщины-путешественницы во времени в неоновом киберпанк-городе под дождём, короткая кожаная куртка, решительный взгляд, кинематографичный кадр, высокая детализация"><span class="suggestion-icon">${icon("spark")}</span><span>Вымышленная путешественница во времени<small>Кинематографичный портрет</small></span></button>
-        </div>
+        </div>`}
       </div>`;
     }
     const isQuality = state.settings.text.tier === "quality";
@@ -665,6 +679,13 @@
     if (state.mode === "image") {
       files = files.filter((f) => IMAGE_EXTS.has(extOf(f.name).toLowerCase()));
       if (!files.length) { toast("Для редактирования нужна картинка: PNG, JPG, WebP, BMP или GIF", "error"); return; }
+      const editorReady = state.health?.comfyui?.installed !== false && state.health?.comfyui?.tiers?.editor !== false;
+      if (editorReady && state.settings.image.engine !== "editor") {
+        state.settings.image.engine = "editor";
+        saveSettings();
+        syncSettingsUI();
+        toast("Фото прикреплено — включил специализированный «Редактор» Qwen-Image-Edit.");
+      }
       if (state.pending.length) clearPending();
       await uploadOne(files[0]);
       return;
@@ -699,7 +720,7 @@
     }
     els.sendBtn.className = `send-btn ${state.mode === "image" ? "image-send" : ""}`;
     els.sendBtn.innerHTML = icon("arrow");
-    els.sendBtn.setAttribute("aria-label", state.mode === "image" ? "Сгенерировать картинку" : "Отправить");
+    els.sendBtn.setAttribute("aria-label", state.mode === "image" ? (state.settings.image.engine === "editor" ? "Редактировать фото" : "Сгенерировать картинку") : "Отправить");
     els.sendBtn.title = "";
     const uploading = state.pending.some((p) => p.uploading);
     els.sendBtn.disabled = state.busy || !els.input.value.trim() || uploading;
@@ -912,13 +933,14 @@
     const ratio = Math.max(0.58, Math.min(1.65, width / height));
     const isMax = engine === "max";
     const isUltra = engine === "ultra";
-    const author = isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image 2.1";
-    const chip = isUltra ? "локально · ультра" : isMax ? "локально · максимум" : "локально · генерация";
-    const sub = isUltra ? "16 шагов · CFG 1 · Hi-Res 1536–2048 px · обычно 2–4 минуты" : isMax ? "25 шагов · CFG 3 · это может занять несколько минут" : "обычно 50–70 секунд";
-    return `<div class="msg assistant image-assistant ${isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" data-image-progress="1">
+    const isEditor = engine === "editor";
+    const author = isEditor ? "Qwen-Image-Edit · редактор" : isUltra ? "Krea 2 Noct V4" : isMax ? "Noct-Q V4" : "Qwen-Image 2.1";
+    const chip = isEditor ? "локально · редактирование" : isUltra ? "локально · ультра" : isMax ? "локально · максимум" : "локально · генерация";
+    const sub = isEditor ? "Rapid-AIO NSFW v23 · 8 шагов · CFG 1 · правка по фото" : isUltra ? "16 шагов · CFG 1 · Hi-Res 1536–2048 px · обычно 2–4 минуты" : isMax ? "25 шагов · CFG 3 · это может занять несколько минут" : "обычно 50–70 секунд";
+    return `<div class="msg assistant image-assistant ${isEditor ? "editor-mode" : isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" data-image-progress="1">
       <div class="msg-avatar">${icon("image")}</div>
       <div class="msg-body"><div class="msg-author">${author} <span class="local-chip">${chip}</span></div>
-        <div class="image-progress ${isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" style="max-width:${Math.round(500 * ratio)}px">
+        <div class="image-progress ${isEditor ? "editor-mode" : isUltra ? "ultra-mode" : isMax ? "max-mode" : ""}" style="max-width:${Math.round(500 * ratio)}px">
           <div class="progress-orb">${icon("wand")}</div>
           <div class="progress-text" data-progress-text>Готовлю модель и перевожу запрос<span class="progress-dots"></span></div>
           <div class="progress-sub"><span data-progress-elapsed>0 с</span> · ${sub}</div>
@@ -937,9 +959,13 @@
     const draftBefore = els.input.value;
     const pendingBefore = [...state.pending];
     const settings = state.settings.image;
-    const engine = ["max", "ultra"].includes(settings.engine) ? settings.engine : "turbo";
+    const engine = ["max", "ultra", "editor"].includes(settings.engine) ? settings.engine : "turbo";
     if (engine === "ultra" && tokens.length) {
-      toast("Ультра Krea рисует только с нуля. Для правки по фото выбери «Максимум» или «Быстрее».");
+      toast("Ультра Krea рисует только с нуля. Для правки по фото выбери «Редактор».");
+      return;
+    }
+    if (engine === "editor" && !tokens.length) {
+      toast("Редактору нужно фото: прикрепи снимок скрепкой или перетащи в окно и опиши, что изменить.");
       return;
     }
     try {
@@ -968,7 +994,12 @@
       const sec = Math.floor((Date.now() - started) / 1000);
       if (elapsedEl) elapsedEl.textContent = `${sec} с`;
       if (textEl) {
-        if (engine === "ultra") {
+        if (engine === "editor") {
+          if (sec < 8) textEl.innerHTML = 'Готовлю редактор и изучаю фотографию<span class="progress-dots"></span>';
+          else if (sec < 40) textEl.innerHTML = 'Qwen-Image-Edit загружает модель и разбирает сцену<span class="progress-dots"></span>';
+          else if (sec < 140) textEl.innerHTML = 'Редактор перестраивает фотографию по инструкции<span class="progress-dots"></span>';
+          else textEl.innerHTML = 'Редактирование продолжается — можно не закрывать вкладку<span class="progress-dots"></span>';
+        } else if (engine === "ultra") {
           if (sec < 8) textEl.innerHTML = 'Готовлю модель и перевожу запрос<span class="progress-dots"></span>';
           else if (sec < 35) textEl.innerHTML = 'Krea 2 Noct V4 загружает веса и готовит холст высокого разрешения<span class="progress-dots"></span>';
           else if (sec < 100) textEl.innerHTML = 'Krea 2 Noct V4 прорисовывает детали, 16 шагов · CFG 1<span class="progress-dots"></span>';
@@ -1006,7 +1037,7 @@
         state.messages = fresh.messages || [];
         state.chat = fresh.chat; upsertChat(fresh.chat);
         renderMessages();
-        els.messages.insertAdjacentHTML("beforeend", `<div class="msg assistant"><div class="msg-avatar">${icon("image")}</div><div class="msg-body"><div class="msg-author">${engine === "ultra" ? "Krea 2 Noct V4" : engine === "max" ? "Noct-Q V4" : "Qwen-Image 2.1"}</div><div class="error-bubble">Не получилось сгенерировать картинку:\n${escapeHtml(error.message || String(error))}</div></div></div>`);
+        els.messages.insertAdjacentHTML("beforeend", `<div class="msg assistant"><div class="msg-avatar">${icon("image")}</div><div class="msg-body"><div class="msg-author">${engine === "editor" ? "Qwen-Image-Edit · редактор" : engine === "ultra" ? "Krea 2 Noct V4" : engine === "max" ? "Noct-Q V4" : "Qwen-Image 2.1"}</div><div class="error-bubble">Не получилось сгенерировать картинку:\n${escapeHtml(error.message || String(error))}</div></div></div>`);
         scrollToBottom(true);
       } catch {
         if (state.messages[state.messages.length - 1]?.id === "tmp-user") state.messages.pop();
@@ -1043,7 +1074,10 @@
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
     renderEngineCard();
-    if (state.mode === "image") els.composerHint.textContent = imageComposerHint();
+    if (state.mode === "image") {
+      els.composerHint.textContent = imageComposerHint();
+      els.input.placeholder = state.settings.image.engine === "editor" ? "Прикрепи фото и напиши, что заменить или изменить…" : "Опиши картинку словами… или прикрепи фото для правки";
+    }
     if (!state.messages.length) { renderMessages(); renderChatList(); }
   }
 
@@ -1084,7 +1118,11 @@
         const key = button.dataset.imageTier;
         const available = Boolean(health.comfyui?.installed && imageTiers[key]);
         button.disabled = !available;
-        if (key === "ultra") {
+        if (key === "editor") {
+          button.title = available
+            ? "Редактор: Qwen-Image-Edit 2511 Uncensored Rapid-AIO NSFW v23 — правка по фото. Прикрепи снимок и опиши, что изменить"
+            : "Qwen-Image-Edit Rapid-AIO ещё не установлена";
+        } else if (key === "ultra") {
           button.title = available
             ? "Ультра: Krea 2 Noct V4 Uncensored Realism, 16 шагов и высокое разрешение 1536–2048 px. Только генерация с нуля"
             : "Krea 2 Noct V4 ещё не установлена";
@@ -1096,7 +1134,7 @@
           button.title = available ? "Быстрее: Qwen-Image 2.1 Uncensored Omni v0.2 + Turbo LoRA, 8 шагов" : "Omni v0.2 недоступна";
         }
       });
-      if ((state.settings.image.engine === "max" && !imageTiers.max) || (state.settings.image.engine === "ultra" && !imageTiers.ultra)) {
+      if ((state.settings.image.engine === "max" && !imageTiers.max) || (state.settings.image.engine === "ultra" && !imageTiers.ultra) || (state.settings.image.engine === "editor" && !imageTiers.editor)) {
         state.settings.image.engine = "turbo";
         saveSettings();
         syncSettingsUI();
@@ -1178,10 +1216,16 @@
       if (!button || button.disabled) return;
       if (state.busy) { toast("Сначала дождись окончания текущей генерации"); return; }
       if (state.settings.image.engine === button.dataset.imageTier) return;
+      if (button.dataset.imageTier === "ultra" && state.pending.some((p) => !p.failed)) {
+        toast("Ультра рисует только с нуля и не редактирует фото. Оставь «Редактор» или сначала убери вложение.");
+        return;
+      }
       state.settings.image.engine = button.dataset.imageTier;
       saveSettings(); syncSettingsUI();
-      toast(button.dataset.imageTier === "ultra"
-        ? "Режим «Ультра»: Krea 2 Noct V4, 16 шагов и высокое разрешение. Только генерация с нуля, обычно 2–4 минуты."
+      toast(button.dataset.imageTier === "editor"
+        ? "Режим «Редактор»: Qwen-Image-Edit 2511. Прикрепи фото и напиши, что изменить."
+        : button.dataset.imageTier === "ultra"
+        ? "Режим «Ультра»: Krea 2 Noct V4, 16 шагов и высокое разрешение. Только генерация с нуля."
         : button.dataset.imageTier === "max"
         ? "Режим «Максимум»: Noct-Q V4 Uncensored Realism, 25 шагов с CFG 3. Генерация будет значительно дольше."
         : "Режим «Быстрее»: Qwen-Image 2.1 Uncensored Omni v0.2 + Turbo, 8 шагов.");
@@ -1200,10 +1244,16 @@
           : "Режим «Быстрее»: Gemma 4 12B.");
       } else {
         if (state.settings.image.engine === key) return;
+        if (key === "ultra" && state.pending.some((p) => !p.failed)) {
+          toast("Ультра рисует только с нуля и не редактирует фото. Оставь «Редактор» или сначала убери вложение.");
+          return;
+        }
         state.settings.image.engine = key;
         saveSettings(); syncSettingsUI();
-        toast(key === "ultra"
-          ? "Режим «Ультра»: Krea 2 Noct V4, 16 шагов и высокое разрешение. Только генерация с нуля, обычно 2–4 минуты."
+        toast(key === "editor"
+          ? "Режим «Редактор»: Qwen-Image-Edit 2511. Прикрепи фото и опиши, что изменить."
+          : key === "ultra"
+          ? "Режим «Ультра»: Krea 2 Noct V4, 16 шагов и высокое разрешение. Только генерация с нуля."
           : key === "max"
           ? "Режим «Максимум»: Noct-Q V4 Uncensored Realism, 25 шагов с CFG 3. Генерация будет значительно дольше."
           : "Режим «Быстрее»: Qwen-Image 2.1 Uncensored Omni v0.2 + Turbo, 8 шагов.");

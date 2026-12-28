@@ -78,6 +78,7 @@ NOCT_NEGATIVE = ("artifacts, gpt-image, washed-out colors, low quality, low reso
 KREA_MODEL = "KreaNoct_V4_int8_convrot.safetensors"
 KREA_ENCODER = "qwen3vl_4b_fp8_scaled.safetensors"
 KREA_VAE = "qwen_image_vae.safetensors"
+EDITOR_MODEL = "Qwen-Rapid-AIO-NSFW-v23.safetensors"
 TURBO_LORA = "chatrlabs-omni-turbo-v0.2-8step-fp32.safetensors"
 TEXT_ENCODER = "qwen3vl_8b_int8_convrot.safetensors"
 VAE_FILE = "qwen_image_2.1_vae_bf16.safetensors"
@@ -363,6 +364,11 @@ def ensure_comfy() -> None:
 
 
 def check_image_dependencies(backend: str, engine: str = "turbo") -> None:
+    if engine == "editor":
+        model_path = COMFY_DIR / "models" / "checkpoints" / EDITOR_MODEL
+        if not model_path.is_file():
+            raise RuntimeError(f"Не хватает файла для режима «Редактор»: {model_path}")
+        return
     if engine == "ultra":
         expected = {
             COMFY_DIR / "models" / "diffusion_models" / KREA_MODEL: f"модель ultra ({KREA_MODEL})",
@@ -442,13 +448,41 @@ def build_workflow(args, prompt: str, negative: str, width: int, height: int, se
                    save_prefix: str, ref_image: str | None) -> dict:
     is_max = args.engine == "max"
     is_ultra = args.engine == "ultra"
-    use_turbo = (not args.no_turbo) and not is_max and not is_ultra
-    steps = args.steps if args.steps is not None else (16 if is_ultra else (25 if is_max else (8 if use_turbo else 35)))
-    cfg = args.cfg if args.cfg is not None else (1.0 if is_ultra else (3.0 if is_max else (1.0 if use_turbo else 5.0)))
+    is_editor = args.engine == "editor"
+    use_turbo = (not args.no_turbo) and not is_max and not is_ultra and not is_editor
+    steps = args.steps if args.steps is not None else (8 if is_editor else (16 if is_ultra else (25 if is_max else (8 if use_turbo else 35))))
+    cfg = args.cfg if args.cfg is not None else (1.0 if (is_ultra or is_editor) else (3.0 if is_max else (1.0 if use_turbo else 5.0)))
     loader = args.lora_loader or ("standard" if ref_image else "bypass")
+    sampler = args.sampler or ("euler_ancestral" if is_editor else ("euler" if (is_max or is_ultra) else "er_sde"))
+    scheduler = args.scheduler or ("beta" if is_editor else "simple")
+    if is_editor:
+        # Phr00t Qwen-Image-Edit Rapid-AIO NSFW v23: единый checkpoint с CLIP и VAE.
+        if ref_image is None:
+            raise RuntimeError("Режим «Редактор» работает только с фотографией-референсом")
+        return {
+            "1": {"class_type": "CheckpointLoaderSimple", "inputs": {"ckpt_name": EDITOR_MODEL}},
+            "7": {"class_type": "LoadImage", "inputs": {"image": ref_image}},
+            "3": {
+                "class_type": "TextEncodeQwenImageEditPlus",
+                "inputs": {"clip": ["1", 1], "prompt": prompt, "vae": ["1", 2], "image1": ["7", 0]},
+            },
+            "4": {
+                "class_type": "TextEncodeQwenImageEditPlus",
+                "inputs": {"clip": ["1", 1], "prompt": "", "vae": ["1", 2]},
+            },
+            "9": {"class_type": "EmptyLatentImage", "inputs": {"width": width, "height": height, "batch_size": 1}},
+            "14": {
+                "class_type": "KSampler",
+                "inputs": {
+                    "model": ["1", 0], "positive": ["3", 0], "negative": ["4", 0], "latent_image": ["9", 0],
+                    "seed": seed, "steps": steps, "cfg": cfg, "sampler_name": sampler,
+                    "scheduler": scheduler, "denoise": 1.0,
+                },
+            },
+            "15": {"class_type": "VAEDecode", "inputs": {"samples": ["14", 0], "vae": ["1", 2]}},
+            "16": {"class_type": "SaveImage", "inputs": {"images": ["15", 0], "filename_prefix": save_prefix}},
+        }
     nodes, model_id = model_chain(args.backend, use_turbo, loader, width, height, args.engine)
-    sampler = args.sampler or ("euler" if (is_max or is_ultra) else "er_sde")
-    scheduler = args.scheduler or "simple"
     if is_ultra:
         # Krea 2 Noct V4: официальный Krea-2 граф с CLIPLoader type=krea2 и zero-out negative.
         nodes["3"] = {
@@ -601,7 +635,12 @@ def cmd_image(args) -> int:
     if args.engine == "ultra" and args.init_image:
         raise SystemExit(
             "Режим «Ультра» (Krea 2 Noct) умеет рисовать только с нуля. "
-            "Для редактирования по референсу выбери «Максимум» (Noct-Q V4) или «Быстрее» (Omni)."
+            "Для правки фотографии выбери «Редактор» (Qwen-Image-Edit)."
+        )
+    if args.engine == "editor" and not args.init_image:
+        raise SystemExit(
+            "Режим «Редактор» изменяет фотографию: добавь --init-image '<путь к фото>'. "
+            "Для рисования с нуля выбери «Быстрее», «Максимум» или «Ультра»."
         )
     if args.engine == "turbo" and args.backend == "int8" and not args.no_turbo:
         raise SystemExit(
@@ -673,8 +712,7 @@ def cmd_image(args) -> int:
                             "width": width, "height": height, "wall_sec": wall,
                             "prompt_id": result["prompt_id"], "steps": workflow["14"]["inputs"]["steps"],
                             "cfg": workflow["14"]["inputs"]["cfg"],
-                            "model": ("krea2-noct-v4-int8-ultra" if args.engine == "ultra" else
-                                      "noct-q-v4-int8" if args.engine == "max" else f"omni-v0.2-{args.backend}")})
+                            "model": ("qwen-edit-rapid-aio-nsfw-v23" if args.engine == "editor" else "krea2-noct-v4-int8-ultra" if args.engine == "ultra" else "noct-q-v4-int8" if args.engine == "max" else f"omni-v0.2-{args.backend}")})
         log_event("image", count=len(results), seed=seed, width=width, height=height,
                   wall_sec=wall, prompt_id=result["prompt_id"],
                   paths=[r["path"] for r in results])
@@ -782,8 +820,8 @@ def build_parser() -> argparse.ArgumentParser:
     image.add_argument("--no-turbo", action="store_true")
     image.add_argument("--lora-loader", choices=["bypass", "standard"], default=None)
     image.add_argument("--backend", choices=["gguf", "int8"], default="gguf")
-    image.add_argument("--engine", choices=["turbo", "max", "ultra"], default="turbo",
-                       help="turbo — Omni v0.2 8 шагов; max — Noct-Q V4 25 шагов; ultra — Krea 2 Noct V4 16 шагов (только генерация с нуля)")
+    image.add_argument("--engine", choices=["turbo", "max", "ultra", "editor"], default="turbo",
+                       help="turbo — Omni v0.2; max — Noct-Q V4; ultra — Krea 2 Noct V4 (с нуля); editor — Qwen-Image-Edit Rapid-AIO NSFW v23 (только правка фото)")
     image.add_argument("--timeout", type=float, default=3600)
     image.set_defaults(func=cmd_image)
 
