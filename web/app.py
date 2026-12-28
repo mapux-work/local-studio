@@ -1028,7 +1028,7 @@ class VideoSend(BaseModel):
     prompt: str = Field(min_length=1, max_length=5000)
     width: int = Field(default=1024, ge=256, le=1280)
     height: int = Field(default=576, ge=256, le=736)
-    seconds: float = Field(default=5.17, ge=4.0, le=15.0)
+    seconds: float = Field(default=5.0, ge=5.0, le=30.0)
     fps: int = Field(default=24, ge=24, le=24)
     steps: int = Field(default=8, ge=4, le=32)
 
@@ -1439,13 +1439,15 @@ async def api_generate_video(chat_id: str, body: VideoSend):
     if not chat or chat["mode"] != "video":
         raise HTTPException(400, "Это не видеочат")
     prompt = body.prompt.strip()
+    if body.seconds not in (5.0, 10.0, 15.0, 30.0):
+        raise HTTPException(422, "Длительность H3: выбери 5, 10, 15 или 30 секунд")
     user_row = await asyncio.to_thread(save_user_message, chat_id, prompt, prompt, [])
     chat = await asyncio.to_thread(auto_title, chat, prompt)
     out_dir = MEDIA_DIR / chat_id
     out_dir.mkdir(parents=True, exist_ok=True)
     args = ["--prompt", prompt, "--width", str(body.width), "--height", str(body.height), "--seconds", str(body.seconds), "--steps", str(body.steps), "--output-dir", str(out_dir), "--title", clean_title(prompt)]
     try:
-        result = await run_media_process(Path(sys.executable), "media_video_h3.py", args, timeout=172800)
+        result = await run_media_process(Path(sys.executable), "media_video_h3.py", args, timeout=604800)
     except Exception as exc:
         logger.exception("video generation failed")
         raise HTTPException(500, str(exc))
@@ -1453,7 +1455,11 @@ async def api_generate_video(chat_id: str, body: VideoSend):
     meta = {"media_kind": "video", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
             "width": result.get("width"), "height": result.get("height"), "fps": result.get("fps"), "seconds": result.get("seconds"),
             "frames": result.get("frames"), "seed": result.get("seed"), "steps": result.get("steps"), "sampler": result.get("sampler"),
-            "audio": True, "model": result.get("model"), "wall_sec": result.get("wall_sec")}
+            "audio": True, "model": result.get("model"), "wall_sec": result.get("wall_sec"),
+            "requested_seconds": result.get("requested_seconds"), "mode": result.get("mode"),
+            "segments": result.get("segments"), "join": result.get("join"), "transition_sec": result.get("transition_sec"),
+            "video_codec": result.get("video_codec"), "audio_codec": result.get("audio_codec"),
+            "audio_sample_rate": result.get("audio_sample_rate"), "audio_channels": result.get("audio_channels")}
     row = await asyncio.to_thread(save_assistant_media, chat_id, "video", meta)
     return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
 

@@ -18,6 +18,7 @@
       quality: { temperature: 0.7, maxTokens: 2048 },
     },
     image: { width: 1024, height: 1024, seed: "", engine: "turbo" },
+    video: { seconds: 5 },
   };
 
   const state = {
@@ -65,6 +66,7 @@
     engineModeLabel: $("#engineModeLabel"),
     tierSwitch: $("#tierSwitch"),
     imageTierSwitch: $("#imageTierSwitch"),
+    videoDurationSwitch: $("#videoDurationSwitch"),
     clearHistoryBtn: $("#clearHistoryBtn"),
   };
 
@@ -91,6 +93,7 @@
       return {
         text: { tier: oldText.tier === "quality" ? "quality" : "fast", fast, quality },
         image: { ...DEFAULT_SETTINGS.image, ...(raw.image || {}) },
+        video: { seconds: [5, 10, 15, 30].includes(Number(raw.video?.seconds)) ? Number(raw.video.seconds) : 5 },
       };
     } catch {
       return structuredClone(DEFAULT_SETTINGS);
@@ -517,6 +520,7 @@
     els.sendBtn.classList.toggle("image-send", mode === "image");
     els.tierSwitch.hidden = mode !== "text";
     els.imageTierSwitch.hidden = mode !== "image";
+    els.videoDurationSwitch.hidden = mode !== "video";
     els.settingsBtn.hidden = isMedia;
     els.attachBtn.hidden = isMedia;
     els.fileInput.accept = mode === "image" ? "image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff" : "";
@@ -532,7 +536,7 @@
       els.composerHint.textContent = "Музыка — ACE-Step 1.5 XL SFT BF16 · 50 шагов, CFG 7 · локально. Первая строка или абзац — стиль, инструменты, настроение; после пустой строки — текст песни с пометками [Куплет], [Припев]. Русский вокал поддерживается; без текста — инструментал.";
     } else if (mode === "video") {
       els.input.placeholder = "Опиши видео: герой, действие, камера, свет…";
-      els.composerHint.textContent = "Видео и звук — MiniMax H3 · 10Eros-Max Turbo Hybrid · локально. По умолчанию 1024×576, 5,17 с, 24 fps, 8 шагов. Опиши действие и движение камеры; для речи укажи язык, фразу в кавычках и голос. Ролик может генерироваться несколько минут — не закрывай вкладку.";
+      els.composerHint.textContent = videoComposerHint();
     } else {
       els.input.placeholder = "Напиши сообщение… Можно прикрепить файл или вставить локальный путь";
       els.composerHint.innerHTML = "Enter — отправить · Shift+Enter — новая строка. Файлы: скрепка или перетаскивание; локальный путь — в кавычках, с @ или отдельной строкой.";
@@ -552,6 +556,12 @@
     }
     const target = engine === "max" ? "Noct-Q V4" : "Qwen-Image Omni";
     return `Обычный текст — Gemma 4 12B переведёт и обогатит запрос для ${target}. Скрепка или перетаскивание — картинка-референс для редактирования.`;
+  }
+
+  function videoComposerHint() {
+    const seconds = Number(state.settings.video.seconds);
+    const timing = { 5: "Первый ролик обычно около 11 минут.", 10: "Один проход H3 на 10 секунд: ориентир около получаса на RTX 3060.", 15: "Максимум одного прохода H3; на 3060 ориентир — около трёх четвертей часа.", 30: "Три связанных плана по ~10 секунд: каждый продолжает последний кадр предыдущего, затем плавная склейка. Реально на 3060 это около 1,5–2 часов." }[seconds] || "";
+    return `Видео и звук — MiniMax H3 · 10Eros-Max · 1024×576, 24 fps, 8 шагов. ${timing} Опиши действие и движение камеры; для речи укажи язык, фразу в кавычках и голос. Не закрывай вкладку во время генерации.`;
   }
 
   // ───────────────────────────── Messages rendering ─────────────────────────────
@@ -689,7 +699,7 @@
     let facts = [];
     if (kind === "video") {
       player = `<video class="generated-video" controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`;
-      facts = [meta.width && meta.height ? `${meta.width} × ${meta.height}` : "", meta.seconds ? `${Number(meta.seconds).toFixed(2)} с` : "", meta.fps ? `${meta.fps} fps` : "", meta.audio ? "стерео со звуком" : "без звука", meta.steps ? `${meta.steps} шагов` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
+      facts = [meta.width && meta.height ? `${meta.width} × ${meta.height}` : "", meta.seconds ? `${Number(meta.seconds).toFixed(2)} с` : "", meta.fps ? `${meta.fps} fps` : "", meta.audio ? "стерео со звуком" : "без звука", meta.mode === "long" && Array.isArray(meta.segments) ? `${meta.segments.length} плана · плавная склейка` : "", meta.steps ? `${meta.steps} шагов` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
     } else {
       player = `<div class="audio-shell ${kind === "music" ? "music-shell" : ""}">${icon(cfg.icon)}<audio controls preload="metadata" src="${escapeAttr(url)}"></audio></div>`;
       facts = [meta.duration_sec ? `${Number(meta.duration_sec).toFixed(1)} с` : "", meta.bpm ? `${meta.bpm} BPM` : "", meta.sample_rate ? `${meta.sample_rate} Гц` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
@@ -1175,9 +1185,13 @@
     if (state.busy) return;
     const prompt = els.input.value.trim();
     if (!prompt) return;
+    const videoSeconds = Number(state.settings.video.seconds) || 5;
+    const videoBusy = videoSeconds === 30
+      ? ["MiniMax H3 · длинный ролик 30 секунд", "Три связанных плана по ~10 секунд: продолжение от последнего кадра и плавная склейка. Ориентир — около 1,5–2 часов. Не закрывай Студию."]
+      : [`MiniMax H3 · 10Eros-Max · ролик ${videoSeconds} с`, videoSeconds === 5 ? "Один проход 1024×576: первый ролик обычно около 11 минут. GPU, RAM и подкачка заняты — не закрывай Студию." : videoSeconds === 10 ? "Один проход 1024×576, 243 кадра: на RTX 3060 ориентир около получаса. GPU, RAM и подкачка заняты — не закрывай Студию." : "Максимум одного прохода H3, 362 кадра: на RTX 3060 ориентир около трёх четвертей часа. GPU, RAM и подкачка заняты — не закрывай Студию."];
     const busyTitle = { voice: ["Qwen3-TTS озвучивает текст на GPU", "Обычно около 30–60 секунд: модель работает локально на видеокарте в BF16."],
       music: ["ACE-Step XL SFT сочиняет и сводит трек", "Полная модель качества: 50 шагов, CFG 7, BF16. Обычно около минуты; стиль, вокал, инструменты и мастеринг."],
-      video: ["MiniMax H3 · 10Eros-Max генерирует видео и звук", "На RTX 3060 первый ролик 1024×576 может занять около 10 минут. Модель использует видеокарту, RAM и файл подкачки — не закрывай Студию."] }[mode] || ["Генерация", "Локальная модель работает…"];
+      video: videoBusy }[mode] || ["Генерация", "Локальная модель работает…"];
     try {
       if (!state.chat) {
         const data = await api("/api/chats", { method: "POST", body: { mode } });
@@ -1195,7 +1209,8 @@
     const started = Date.now();
     state.progressTimer = setInterval(() => { const n = $("[data-media-elapsed]"); if (n) n.textContent = `${Math.floor((Date.now() - started) / 1000)} с`; }, 1000);
     try {
-      const data = await api(`/api/chats/${encodeURIComponent(state.chat.id)}/${mode}`, { method: "POST", body: { prompt } });
+      const payload = mode === "video" ? { prompt, seconds: videoSeconds } : { prompt };
+      const data = await api(`/api/chats/${encodeURIComponent(state.chat.id)}/${mode}`, { method: "POST", body: payload });
       state.messages.pop(); state.messages.push(data.user, data.message);
       if (data.chat) { state.chat = data.chat; upsertChat(data.chat); }
       clearInterval(state.progressTimer); state.progressTimer = null;
@@ -1236,11 +1251,17 @@
       button.classList.toggle("active", active);
       button.setAttribute("aria-pressed", active ? "true" : "false");
     });
+    $$(".tier-btn", els.videoDurationSwitch).forEach((button) => {
+      const active = Number(button.dataset.videoSeconds) === Number(state.settings.video.seconds);
+      button.classList.toggle("active", active);
+      button.setAttribute("aria-pressed", active ? "true" : "false");
+    });
     renderEngineCard();
     if (state.mode === "image") {
       els.composerHint.textContent = imageComposerHint();
       els.input.placeholder = state.settings.image.engine === "editor" ? "Прикрепи фото и напиши, что заменить или изменить…" : "Опиши картинку словами… или прикрепи фото для правки";
     }
+    if (state.mode === "video") els.composerHint.textContent = videoComposerHint();
     if (!state.messages.length) { renderMessages(); renderChatList(); }
   }
 
@@ -1393,6 +1414,19 @@
         : button.dataset.imageTier === "max"
         ? "Режим «Максимум»: Noct-Q V4 Uncensored Realism, 25 шагов с CFG 3. Генерация будет значительно дольше."
         : "Режим «Быстрее»: Qwen-Image 2.1 Uncensored Omni v0.2 + Turbo, 8 шагов.");
+    });
+    els.videoDurationSwitch.addEventListener("click", (event) => {
+      const button = event.target.closest(".tier-btn");
+      if (!button || button.disabled) return;
+      if (state.busy) { toast("Сначала дождись окончания текущей генерации"); return; }
+      const seconds = Number(button.dataset.videoSeconds);
+      if (state.settings.video.seconds === seconds) return;
+      state.settings.video.seconds = seconds;
+      saveSettings(); syncSettingsUI();
+      if (seconds === 30) toast("Длинный ролик: три связанных плана по ~10 секунд с продолжением от последнего кадра и плавной склейкой. Ориентир — около 1,5–2 часов.");
+      else if (seconds === 15) toast("15 секунд — максимум одного прохода H3. На 3060 это может занять около трёх четвертей часа.");
+      else if (seconds === 10) toast("10 секунд одним проходом H3. На 3060 ориентир — около получаса.");
+      else toast(`Длительность: ${seconds} секунд одним проходом H3.`);
     });
     els.engineOptions.addEventListener("click", (event) => {
       const button = event.target.closest(".engine-option");

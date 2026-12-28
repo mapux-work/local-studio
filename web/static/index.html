@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Локальная студия</title>
-  <link rel="icon" href="/static/favicon.svg?v=20261228-15" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-15">
-  <script src="/static/app.js?v=20261228-15" defer></script>
+  <link rel="icon" href="/static/favicon.svg?v=20261228-17" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-17">
+  <script src="/static/app.js?v=20261228-17" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -86,6 +86,12 @@
             <button class="tier-btn editor" type="button" data-image-tier="editor" title="Редактор: Qwen-Image-Edit 2511 Uncensored Rapid-AIO NSFW v23 — специализированная правка фотографии по инструкции. Прикрепи фото и напиши, что изменить">
               <svg><use href="#i-image"></use></svg><span><strong>Редактор</strong><small>Qwen Edit · фото</small></span>
             </button>
+          </div>
+          <div class="tier-switch video-duration-switch" id="videoDurationSwitch" role="group" aria-label="Длительность видео" hidden>
+            <button class="tier-btn active" type="button" data-video-seconds="5" title="5 секунд одним проходом H3 — ориентир около 11 минут на RTX 3060"><span><strong>5 с</strong><small>1 проход</small></span></button>
+            <button class="tier-btn" type="button" data-video-seconds="10" title="10 секунд одним проходом H3 — ориентир около получаса на RTX 3060"><span><strong>10 с</strong><small>1 проход</small></span></button>
+            <button class="tier-btn" type="button" data-video-seconds="15" title="15 секунд — родной максимум одного прохода H3; ориентир около трёх четвертей часа"><span><strong>15 с</strong><small>1 проход</small></span></button>
+            <button class="tier-btn" type="button" data-video-seconds="30" title="30 секунд: три связанных плана по 10 секунд с продолжением от последнего кадра и плавной склейкой. Ориентир 1,5–2 часа"><span><strong>30 с</strong><small>3 плана</small></span></button>
           </div>
           <button class="ghost-btn" id="settingsBtn" type="button" aria-expanded="false"><svg><use href="#i-settings"></use></svg><span>Настройки</span></button>
         </div>

@@ -440,10 +440,15 @@ body.studio-image-mode .mode-tab { padding: 8px 12px; font-size: 12.5px; gap: 6p
 .chat-item[data-chat-mode="voice"] .chat-icon { color: #69d8e8; }
 .chat-item[data-chat-mode="music"] .chat-icon { color: #ffad87; }
 .chat-item[data-chat-mode="video"] .chat-icon { color: #b2a0ff; }
+.video-duration-switch .tier-btn { padding: 6px 11px; align-items: center; justify-content: center; min-width: 56px; text-align: center; }
+.video-duration-switch .tier-btn > span { align-items: center; }
+.video-duration-switch .tier-btn strong { font-size: 12.5px; }
 
 @media (max-width: 1260px) and (min-width: 981px) {
   #imageTierSwitch .tier-btn { padding: 7px 9px; }
   #imageTierSwitch .tier-btn small { display: none; }
+  #videoDurationSwitch .tier-btn { padding: 7px 10px; min-width: 48px; }
+  #videoDurationSwitch .tier-btn small { display: none; }
 }
 @media (max-width: 980px) {
   :root { --sidebar-w: 228px; }
