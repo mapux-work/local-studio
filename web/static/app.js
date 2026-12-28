@@ -348,8 +348,8 @@
   function chatModelLabel(c) {
     const isActiveDraft = c.id === state.chat?.id && !c.message_count;
     if (c.mode === "voice") return "Голос · Qwen3-TTS";
-    if (c.mode === "music") return "Музыка · ACE-Step 1.5";
-    if (c.mode === "video") return "Видео · Wan 2.2";
+    if (c.mode === "music") return "Музыка · ACE-Step";
+    if (c.mode === "video") return "Видео · локальная генерация";
     if (c.mode === "image") {
       const engine = c.last_engine || (isActiveDraft ? state.settings.image.engine : "turbo");
       if (engine === "editor") return "Картинки · Qwen Edit";
@@ -526,13 +526,13 @@
       els.composerHint.textContent = imageComposerHint();
     } else if (mode === "voice") {
       els.input.placeholder = "Напиши текст, который нужно озвучить…";
-      els.composerHint.textContent = "Голос — Qwen3-TTS 1.7B VoiceDesign · русский и ещё 9 языков · локально на CPU. Можно начать с «Голос: тёплый низкий мужской голос…», затем с новой строки — текст.";
+      els.composerHint.textContent = "Голос — Qwen3-TTS 1.7B VoiceDesign · русский и ещё 9 языков · локально на GPU в BF16. Можно начать с «Голос: тёплый, слегка игривый женский голос, живая разговорная интонация…», затем с новой строки — текст.";
     } else if (mode === "music") {
       els.input.placeholder = "Опиши стиль и жанр музыки…";
-      els.composerHint.textContent = "Музыка — ACE-Step 1.5 Turbo · локально. Первая строка или абзац — стиль, инструменты, настроение; после пустой строки можно добавить текст песни. Без текста — инструментал.";
+      els.composerHint.textContent = "Музыка — ACE-Step 1.5 XL SFT BF16 · 50 шагов, CFG 7 · локально. Первая строка или абзац — стиль, инструменты, настроение; после пустой строки — текст песни с пометками [Куплет], [Припев]. Русский вокал поддерживается; без текста — инструментал.";
     } else if (mode === "video") {
       els.input.placeholder = "Опиши видео: герой, действие, камера, свет…";
-      els.composerHint.textContent = "Видео — Wan 2.2 Rapid Mega AIO NSFW · локально, медленно. По умолчанию 832×480, около 2 секунд, 16 fps, 4 шага. Опиши действие и движение камеры; без звука.";
+      els.composerHint.textContent = "Видео и звук — MiniMax H3 · 10Eros-Max Turbo Hybrid · локально. По умолчанию 1024×576, 5,17 с, 24 fps, 8 шагов. Опиши действие и движение камеры; для речи укажи язык, фразу в кавычках и голос. Ролик может генерироваться несколько минут — не закрывай вкладку.";
     } else {
       els.input.placeholder = "Напиши сообщение… Можно прикрепить файл или вставить локальный путь";
       els.composerHint.innerHTML = "Enter — отправить · Shift+Enter — новая строка. Файлы: скрепка или перетаскивание; локальный путь — в кавычках, с @ или отдельной строкой.";
@@ -625,8 +625,8 @@
     if (["voice", "music", "video"].includes(state.mode)) {
       const e = {
         voice: { icon: "mic", title: "Озвучь что угодно", sub: "Qwen3-TTS 1.7B VoiceDesign · тёплый живой голос, русский язык, эмоции и манера речи. Опиши голос и напиши текст — аудио останется здесь." },
-        music: { icon: "music", title: "Придумай песню или трек", sub: "ACE-Step 1.5 Turbo · стиль, инструменты, вокал и текст. Первый абзац — описание музыки, после пустой строки — слова песни. Можно инструментал." },
-        video: { icon: "video", title: "Оживи кадр", sub: "Wan 2.2 Rapid Mega AIO NSFW · текст → видео с движением. Медленно, зато полностью локально и без облачных фильтров. По умолчанию короткий кинематографичный клип." },
+        music: { icon: "music", title: "Придумай песню или трек", sub: "ACE-Step 1.5 XL SFT BF16 · полноценная модель качества, 50 шагов, CFG 7. Стиль и инструменты — первый абзац, после пустой строки — слова песни с [Куплет] и [Припев]. Русский вокал проверен." },
+        video: { icon: "video", title: "Оживи кадр — со звуком", sub: "MiniMax H3 · 10Eros-Max Turbo Hybrid Beta5 · текст → видео и синхронный звук. До 15 секунд при 24 fps, речь, эмоции и естественные движения. Полностью локально; генерация долгая." },
       }[state.mode];
       return `<div class="empty-state"><div class="orb image-orb">${icon(e.icon)}</div><h1 class="empty-title">${e.title}</h1><p class="empty-sub">${e.sub}</p></div>`;
     }
@@ -672,10 +672,16 @@
   function mediaAssistantHtml(m) {
     const meta = m.meta || {};
     const kind = m.kind || meta.media_kind || "voice";
+    const legacyWan = kind === "video" && (String(meta.model || "").toLowerCase().includes("wan") || meta.audio !== true);
+    const legacyMusic = kind === "music" && meta.model && !String(meta.model).includes("XL");
     const cfg = {
       voice: { icon: "mic", author: "Qwen3-TTS · голос", chip: "локально · речь", model: meta.model || "Qwen3-TTS 1.7B VoiceDesign" },
-      music: { icon: "music", author: "ACE-Step 1.5 · музыка", chip: "локально · песня", model: meta.model || "ACE-Step 1.5 Turbo AIO" },
-      video: { icon: "video", author: "Wan 2.2 · видео", chip: "локально · генерация", model: meta.model || "Wan 2.2 Rapid Mega AIO NSFW" },
+      music: legacyMusic
+        ? { icon: "music", author: "ACE-Step 1.5 Turbo · черновик", chip: "локально · турбо", model: meta.model }
+        : { icon: "music", author: "ACE-Step 1.5 XL · музыка", chip: "локально · качество", model: meta.model || "ACE-Step 1.5 XL SFT · BF16 · 50 шагов" },
+      video: legacyWan
+        ? { icon: "video", author: "Wan 2.2 · черновик", chip: "локально · без звука", model: meta.model || "Wan 2.2 Rapid Mega AIO" }
+        : { icon: "video", author: "MiniMax H3 · видео", chip: "локально · видео + звук", model: meta.model || "10Eros-Max Turbo Hybrid Beta5 · MiniMax H3" },
     }[kind] || { icon: "music", author: "Медиа", chip: "локально", model: "" };
     const url = meta.media_url || "";
     const filename = meta.filename || "media";
@@ -683,7 +689,7 @@
     let facts = [];
     if (kind === "video") {
       player = `<video class="generated-video" controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`;
-      facts = [meta.width && meta.height ? `${meta.width} × ${meta.height}` : "", meta.seconds ? `${Number(meta.seconds).toFixed(1)} с` : "", meta.fps ? `${meta.fps} fps` : "", meta.steps ? `${meta.steps} шага` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
+      facts = [meta.width && meta.height ? `${meta.width} × ${meta.height}` : "", meta.seconds ? `${Number(meta.seconds).toFixed(2)} с` : "", meta.fps ? `${meta.fps} fps` : "", meta.audio ? "стерео со звуком" : "без звука", meta.steps ? `${meta.steps} шагов` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
     } else {
       player = `<div class="audio-shell ${kind === "music" ? "music-shell" : ""}">${icon(cfg.icon)}<audio controls preload="metadata" src="${escapeAttr(url)}"></audio></div>`;
       facts = [meta.duration_sec ? `${Number(meta.duration_sec).toFixed(1)} с` : "", meta.bpm ? `${meta.bpm} BPM` : "", meta.sample_rate ? `${meta.sample_rate} Гц` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
@@ -1169,9 +1175,9 @@
     if (state.busy) return;
     const prompt = els.input.value.trim();
     if (!prompt) return;
-    const busyTitle = { voice: ["Qwen3-TTS озвучивает текст", "Обычно это занимает 1–3 минуты: голосовая модель работает локально на CPU."],
-      music: ["ACE-Step сочиняет и сводит трек", "Обычно 15–60 секунд: стиль, вокал, инструменты и мастеринг."],
-      video: ["Wan 2.2 генерирует видео", "Это долго: секунды видео могут считаться минутами. Модель выгружает часть весов в RAM."] }[mode] || ["Генерация", "Локальная модель работает…"];
+    const busyTitle = { voice: ["Qwen3-TTS озвучивает текст на GPU", "Обычно около 30–60 секунд: модель работает локально на видеокарте в BF16."],
+      music: ["ACE-Step XL SFT сочиняет и сводит трек", "Полная модель качества: 50 шагов, CFG 7, BF16. Обычно около минуты; стиль, вокал, инструменты и мастеринг."],
+      video: ["MiniMax H3 · 10Eros-Max генерирует видео и звук", "На RTX 3060 первый ролик 1024×576 может занять около 10 минут. Модель использует видеокарту, RAM и файл подкачки — не закрывай Студию."] }[mode] || ["Генерация", "Локальная модель работает…"];
     try {
       if (!state.chat) {
         const data = await api("/api/chats", { method: "POST", body: { mode } });

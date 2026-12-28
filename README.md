@@ -59,9 +59,10 @@
 - **Только localhost:** приложение слушает `127.0.0.1:8788`, наружу ничего не отправляет
   и не требует облачных ключей.
 - **Голос, музыка, видео и полная очистка:** отдельные вкладки «Голос» (Qwen3-TTS 1.7B
-  VoiceDesign, русский и ещё 9 языков, локально на CPU), «Музыка» (ACE-Step 1.5 Turbo
-  AIO, стиль + текст песни, MP3) и «Видео» (Wan 2.2 Rapid Mega AIO NSFW v12.1 Q5_K GGUF,
-  текст → короткий MP4 без звука). В шапке истории — кнопка «Очистить всё» с подтверждением:
+  VoiceDesign на GPU BF16, русский и ещё 9 языков), «Музыка» (ACE-Step 1.5 XL SFT BF16,
+  50 шагов CFG 7, стиль + текст песни, русский вокал, MP3) и «Видео» (**MiniMax H3**,
+  community-финтюн 10Eros-Max Turbo Hybrid Beta5 GGUF Q4_K_M: видео **и синхронный
+  стереозвук**, 1024×576, 5,17 с, 24 fps). В шапке истории — кнопка «Очистить всё» с подтверждением:
   удаляет все чаты всех вкладок, вложения и сгенерированные медиа.
 - **Удобная история:** логотип, «Новый чат» и карточка «Движки» закреплены. При любой
   длине истории прокручивается только список сессий; активный чат автоматически
@@ -375,29 +376,54 @@ euler_ancestral/beta. В CLI
 
 ## Голос, музыка и видео
 
-Эти режимы уже работают в интерфейсе и CLI. Для чистой установки им нужны дополнительные
-компоненты (автоматический установщик пока покрывает текст и картинки):
+Эти режимы работают в интерфейсе и CLI. Для чистой установки им нужны дополнительные
+компоненты (автоматический установщик пока покрывает текст и картинки). Замеры ниже —
+реальный RTX 3060 12 ГБ, 32 ГБ RAM, Windows.
 
 - **Голос:** `python -m venv media\voice\.venv`, затем
   `media\voice\.venv\Scripts\python.exe -m pip install -r requirements-voice.txt`.
   Модель `Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign` скачается при первом запуске в
-  `media\voice\hf-cache`; на CPU загрузка ~1,5 минуты, короткая фраза ~45 секунд. Русский
-  язык поддерживается; можно описать тембр, эмоцию и темп. 10 языков, голосовая копия не
-  требуется. Звук — WAV 24 кГц.
-- **Музыка:** `ace_step_1.5_turbo_aio.safetensors` (10 025 478 736 Б, SHA-256
-  `67b0f43a…1252bc`) в `models\checkpoints\`. Теги стиля и инструментов — первый абзац
-  запроса; после пустой строки — текст песни (русский поддерживается), без текста —
-  инструментал. По умолчанию 30 с, 8 шагов, CFG 1, MP3 через ffmpeg. Нужен `ffmpeg` в PATH.
-- **Видео:** `wan2.2-rapid-mega-aio-nsfw-v12.1-Q5_K.gguf` (13 025 472 288 Б, SHA-256
-  `fb16ba10…48963`) в `models\diffusion_models\`,
-  `umt5_xxl_fp8_e4m3fn_scaled.safetensors` (6 735 906 897 Б) в `models\text_encoders\`,
-  `wan_2.1_vae.safetensors` (253 815 318 Б) в `models\vae\`. Настройки: WanVaceToVideo
-  strength 0, 832×480, 16 fps, около 2 с, 4 шага, euler/beta, без звука. На RTX 3060
-  12 ГБ генерация занимает несколько минут; MP4 H.264 собирается ffmpeg. Модель — NSFW
-  community-merge Wan 2.2, проверяйте лицензию базовой модели.
+  `media\voice\hf-cache`. Для GPU замените CPU-сборку PyTorch:
+  `pip install --force-reinstall --no-deps torch==2.11.0 torchaudio==2.11.0 --index-url https://download.pytorch.org/whl/cu130`.
+  На GPU BF16 загрузка ~12 с, синтез русской фразы 9 с занял ~34 с; звук WAV 24 кГц.
+  Можно описать тембр, эмоцию и темп; клон голоса не требуется.
+- **Музыка (основной режим):** ACE-Step 1.5 XL SFT BF16, полноразмерная модель качества.
+  `acestep_v1.5_xl_sft_bf16.safetensors` (9 974 719 930 Б, SHA-256
+  `3c05ae26…ecf3ce`) в `models\diffusion_models\`; `qwen_0.6b_ace15.safetensors`
+  (1 191 588 248 Б) и `qwen_1.7b_ace15.safetensors` (3 708 523 360 Б) в
+  `models\text_encoders\`; `ace_1.5_vae.safetensors` (337 431 732 Б) в `models\vae\`.
+  Все SHA-256 сверены. DualCLIPLoader type `ace`, ModelSamplingAuraFlow shift 3,
+  KSampler euler_ancestral/simple, 50 шагов, CFG 7, MP3 V0 48 кГц через ffmpeg.
+  Реальный тест: русская рок-баллада 30 с сгенерирована за 32 с; локальный Whisper
+  распознал практически весь текст без подсказок. Поддерживаются длинные песни,
+  инструментал без текста, стили и языки. Старый Turbo AIO и скрипт `media_music.py`
+  оставлены как быстрый черновик.
+- **Видео (основной режим):** MiniMax H3 · 10Eros-Max Turbo Hybrid Beta5 GGUF Q4_K_M.
+  Это не Wan: omni-модель H3 генерирует видео и синхронный звук в одном проходе.
+  - `10Eros-Max-Turbo-Beta5-Q4_K_M.gguf` — 11 564 277 504 Б, SHA-256
+    `9401f854…fb5723`, в `models\diffusion_models\`, загрузчик `UnetLoaderGGUF`.
+  - `qwen3vl_32b_minimax_h3-Q4_K_M.gguf` — 14 576 977 960 Б, SHA-256 `ccfaa8d7…3ba5121`,
+    в `models\text_encoders\`, `CLIPLoaderGGUF` type `wan`.
+  - `minimax_h3_video_vae_fp16.safetensors` — 5 207 808 557 Б, SHA-256 `88539d72…b7e0e1`,
+    и `minimax_h3_audio_vae_fp32.safetensors` — 605 254 869 Б, SHA-256 `83043bf3…a893d3c4`,
+    в `models\vae\`. Аудио-VAE обязательно FP32, не FP16/BF16.
+  - Граф: `MiniMaxH3ImageToVideo` → `MiniMaxH3SigmaShift` 12/3 → `BasicGuider` →
+    `SamplerCustomAdvanced`, res_multistep/simple, 8 шагов, 24 fps, 124–… кадров сетки
+    17k+5 → `VAEDecode` + `VAEDecodeAudio` → `CreateVideo`/`SaveVideo` MP4 H.264/AAC.
+  - Замер: 1024×576, 124 кадра (5,17 с), 8 шагов — **660 с (11 мин)** с холодной
+    загрузкой; пик около 9,8 ГБ VRAM, температура до72 °C. Все 32 ГБ RAM почти заняты,
+    активен файл подкачки; это нормально для 12 ГБ карты, но требует закрыть тяжёлые
+    приложения. GPU-ускорение attention не включалось.
+  - Другой тест через API Студии: 640×384, 4 шага — 205 с. H3 реально озвучил русскую
+    фразу «Привет, бро! Это уже совсем другой уровень»; локальный Whisper распознал её
+    дословно. Аудио 32 кГц stereo AAC, видео H.264, без искусственной подклейки.
+  - Модель сообщества на базе MiniMax H3, NSFW-capable. Лицензия MiniMax H3 Community
+    License и условия исходных моделей; перед распространением/коммерцией проверяйте их.
+    Старый Wan-режим остался как черновик в `media_video.py`, но интерфейс его не вызывает.
 
-CLI-обёртки: `scripts\media_voice.py`, `scripts\media_music.py`, `scripts\media_video.py`.
-Личные результаты хранятся только в `web\data\media\` и не входят в git.
+CLI-обёртки: `scripts\media_voice.py`, `scripts\media_music_xl.py` (рабочий XL),
+`scripts\media_video_h3.py` (рабочий H3); старые `media_music.py` и `media_video.py` —
+турбо-черновики. Личные результаты хранятся только в `web\data\media\` и не входят в git.
 
 ## Лицензии и ограничения
 

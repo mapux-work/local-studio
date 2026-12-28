@@ -1020,14 +1020,17 @@ class MusicSend(BaseModel):
     lyrics: str = Field(default="", max_length=10000)
     duration: float = Field(default=30.0, ge=10.0, le=180.0)
     bpm: int = Field(default=120, ge=60, le=200)
+    steps: int = Field(default=50, ge=8, le=100)
+    cfg: float = Field(default=7.0, ge=1.0, le=15.0)
 
 
 class VideoSend(BaseModel):
     prompt: str = Field(min_length=1, max_length=5000)
-    width: int = Field(default=832, ge=256, le=1280)
-    height: int = Field(default=480, ge=256, le=720)
-    seconds: float = Field(default=2.0, ge=1.0, le=8.0)
-    fps: int = Field(default=16, ge=12, le=24)
+    width: int = Field(default=1024, ge=256, le=1280)
+    height: int = Field(default=576, ge=256, le=736)
+    seconds: float = Field(default=5.17, ge=4.0, le=15.0)
+    fps: int = Field(default=24, ge=24, le=24)
+    steps: int = Field(default=8, ge=4, le=32)
 
 
 def sse(payload: dict) -> str:
@@ -1394,7 +1397,7 @@ async def api_generate_voice(chat_id: str, body: VoiceSend):
     filename = Path(result["path"]).name
     meta = {"media_kind": "voice", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
             "duration_sec": result.get("duration_sec"), "sample_rate": result.get("sample_rate"), "language": result.get("language"),
-            "voice": voice, "model": "Qwen3-TTS 1.7B VoiceDesign · локальный CPU", "wall_sec": round((result.get("load_sec") or 0) + (result.get("gen_sec") or 0), 2)}
+            "voice": voice, "model": "Qwen3-TTS 1.7B VoiceDesign · локальный GPU · BF16", "wall_sec": round((result.get("load_sec") or 0) + (result.get("gen_sec") or 0), 2)}
     row = await asyncio.to_thread(save_assistant_media, chat_id, "voice", meta)
     return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
 
@@ -1414,17 +1417,17 @@ async def api_generate_music(chat_id: str, body: MusicSend):
     chat = await asyncio.to_thread(auto_title, chat, raw)
     out_dir = MEDIA_DIR / chat_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    args = ["--tags", tags, "--duration", str(body.duration), "--bpm", str(body.bpm), "--output-dir", str(out_dir), "--title", clean_title(raw)]
+    args = ["--tags", tags, "--duration", str(body.duration), "--bpm", str(body.bpm), "--steps", str(body.steps), "--cfg", str(body.cfg), "--output-dir", str(out_dir), "--title", clean_title(raw)]
     if lyrics:
         args += ["--lyrics", lyrics]
     try:
-        result = await run_media_process(Path(sys.executable), "media_music.py", args, timeout=1800)
+        result = await run_media_process(Path(sys.executable), "media_music_xl.py", args, timeout=7200)
     except Exception as exc:
         logger.exception("music generation failed")
         raise HTTPException(500, str(exc))
     filename = Path(result["path"]).name
     meta = {"media_kind": "music", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
-            "duration_sec": result.get("duration"), "bpm": result.get("bpm"), "seed": result.get("seed"), "steps": result.get("steps"),
+            "duration_sec": result.get("duration"), "bpm": result.get("bpm"), "seed": result.get("seed"), "steps": result.get("steps"), "cfg": result.get("cfg"),
             "language": result.get("language"), "style": tags, "lyrics": lyrics, "model": result.get("model"), "wall_sec": result.get("wall_sec")}
     row = await asyncio.to_thread(save_assistant_media, chat_id, "music", meta)
     return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
@@ -1440,16 +1443,17 @@ async def api_generate_video(chat_id: str, body: VideoSend):
     chat = await asyncio.to_thread(auto_title, chat, prompt)
     out_dir = MEDIA_DIR / chat_id
     out_dir.mkdir(parents=True, exist_ok=True)
-    args = ["--prompt", prompt, "--width", str(body.width), "--height", str(body.height), "--seconds", str(body.seconds), "--fps", str(body.fps), "--output-dir", str(out_dir), "--title", clean_title(prompt)]
+    args = ["--prompt", prompt, "--width", str(body.width), "--height", str(body.height), "--seconds", str(body.seconds), "--steps", str(body.steps), "--output-dir", str(out_dir), "--title", clean_title(prompt)]
     try:
-        result = await run_media_process(Path(sys.executable), "media_video.py", args, timeout=7200)
+        result = await run_media_process(Path(sys.executable), "media_video_h3.py", args, timeout=172800)
     except Exception as exc:
         logger.exception("video generation failed")
         raise HTTPException(500, str(exc))
     filename = Path(result["path"]).name
     meta = {"media_kind": "video", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
             "width": result.get("width"), "height": result.get("height"), "fps": result.get("fps"), "seconds": result.get("seconds"),
-            "frames": result.get("frames"), "seed": result.get("seed"), "steps": result.get("steps"), "model": result.get("model"), "wall_sec": result.get("wall_sec")}
+            "frames": result.get("frames"), "seed": result.get("seed"), "steps": result.get("steps"), "sampler": result.get("sampler"),
+            "audio": True, "model": result.get("model"), "wall_sec": result.get("wall_sec")}
     row = await asyncio.to_thread(save_assistant_media, chat_id, "video", meta)
     return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
 
