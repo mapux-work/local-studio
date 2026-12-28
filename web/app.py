@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import time
@@ -38,6 +39,8 @@ DATA_DIR = WEB_DIR / "data"
 IMAGES_DIR = DATA_DIR / "images"
 UPLOADS_DIR = DATA_DIR / "uploads"
 TMP_DIR = DATA_DIR / "tmp"
+MEDIA_DIR = DATA_DIR / "media"
+VOICE_PY = STUDIO_DIR / "media" / "voice" / ".venv" / "Scripts" / "python.exe"
 DB_PATH = DATA_DIR / "studio.db"
 STUDIO_PY = STUDIO_DIR / "scripts" / "studio.py"
 TEXT_MODEL = "gemma4-uncensored"
@@ -76,7 +79,7 @@ MAX_DOC_CHARS_PER_FILE = 18000
 MAX_TOTAL_DOC_CHARS = 36000
 MAX_EXTRACT_SCAN = 500_000
 
-for directory in (DATA_DIR, IMAGES_DIR, UPLOADS_DIR, TMP_DIR):
+for directory in (DATA_DIR, IMAGES_DIR, UPLOADS_DIR, TMP_DIR, MEDIA_DIR):
     directory.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(STUDIO_DIR / "scripts"))
@@ -117,7 +120,7 @@ def init_db() -> None:
             PRAGMA journal_mode = WAL;
             CREATE TABLE IF NOT EXISTS chats (
                 id TEXT PRIMARY KEY,
-                mode TEXT NOT NULL CHECK(mode IN ('text', 'image')),
+                mode TEXT NOT NULL CHECK(mode IN ('text', 'image', 'voice', 'music', 'video')),
                 title TEXT NOT NULL,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL
@@ -145,6 +148,32 @@ def init_db() -> None:
             );
             """
         )
+        # Приватная миграция старой БД (text/image) без потери чатов и сообщений.
+        schema = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='chats'").fetchone()[0]
+        if "'voice'" not in schema:
+            backup = STUDIO_DIR / "_backup" / ("studio-before-media-" + datetime.now().strftime("%Y%m%d-%H%M%S") + ".db")
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            with closing(sqlite3.connect(str(DB_PATH))) as dst:
+                conn.backup(dst)
+            conn.execute("PRAGMA foreign_keys = OFF")
+            conn.executescript(
+                """
+                BEGIN;
+                CREATE TABLE chats_new (
+                    id TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL CHECK(mode IN ('text','image','voice','music','video')),
+                    title TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                INSERT INTO chats_new(id, mode, title, created_at, updated_at)
+                    SELECT id, mode, title, created_at, updated_at FROM chats;
+                DROP TABLE chats;
+                ALTER TABLE chats_new RENAME TO chats;
+                COMMIT;
+                """
+            )
+            conn.execute("PRAGMA foreign_keys = ON")
         conn.commit()
 
 
@@ -225,8 +254,8 @@ def auto_title(chat: dict, prompt: str) -> dict:
     if chat["title"] != "Новый чат":
         return chat
     title = clean_title(prompt)
-    if chat["mode"] == "image":
-        title = "Картинка: " + title
+    prefix = {"image": "Картинка: ", "voice": "Голос: ", "music": "Музыка: ", "video": "Видео: "}.get(chat["mode"], "")
+    title = prefix + title
     stamp = now_iso()
     with closing(db_open()) as conn:
         conn.execute("UPDATE chats SET title = ?, updated_at = ? WHERE id = ?", (title, stamp, chat["id"]))
@@ -239,6 +268,35 @@ def delete_chat(chat_id: str) -> bool:
         cur = conn.execute("DELETE FROM chats WHERE id = ?", (chat_id,))
         conn.commit()
     return cur.rowcount > 0
+
+
+def clear_all_history() -> dict:
+    """Полностью очистить чаты, сообщения, загрузки и сгенерированные файлы приложения."""
+    with closing(db_open()) as conn:
+        counts = {
+            "chats": conn.execute("SELECT COUNT(*) FROM chats").fetchone()[0],
+            "messages": conn.execute("SELECT COUNT(*) FROM messages").fetchone()[0],
+            "uploads": conn.execute("SELECT COUNT(*) FROM uploads").fetchone()[0],
+        }
+        conn.execute("DELETE FROM messages")
+        conn.execute("DELETE FROM chats")
+        conn.execute("DELETE FROM uploads")
+        conn.commit()
+    removed = 0
+    for folder in (IMAGES_DIR, UPLOADS_DIR, TMP_DIR, MEDIA_DIR):
+        if not folder.is_dir():
+            continue
+        for child in list(folder.iterdir()):
+            try:
+                if child.is_dir() and not child.is_symlink():
+                    removed += sum(1 for p in child.rglob("*") if p.is_file())
+                    shutil.rmtree(child)
+                else:
+                    child.unlink(missing_ok=True)
+                    removed += 1
+            except OSError as exc:
+                logger.warning("clear history: cannot remove %s: %s", child, exc)
+    return {"ok": True, **counts, "files_removed": removed}
 
 
 def public_attachment(att: dict) -> dict:
@@ -328,6 +386,21 @@ def save_assistant_image(chat_id: str, meta: dict) -> dict:
             """INSERT INTO messages(chat_id, role, content, model_content, kind, attachments, meta, created_at)
                VALUES(?, 'assistant', '', NULL, 'image', '[]', ?, ?)""",
             (chat_id, json.dumps(meta, ensure_ascii=False), stamp),
+        )
+        msg_id = cur.lastrowid
+        conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (stamp, chat_id))
+        conn.commit()
+        row = conn.execute("SELECT * FROM messages WHERE id = ?", (msg_id,)).fetchone()
+    return dict(row)
+
+
+def save_assistant_media(chat_id: str, kind: str, meta: dict) -> dict:
+    stamp = now_iso()
+    with closing(db_open()) as conn:
+        cur = conn.execute(
+            """INSERT INTO messages(chat_id, role, content, model_content, kind, attachments, meta, created_at)
+               VALUES(?, 'assistant', '', NULL, ?, '[]', ?, ?)""",
+            (chat_id, kind, json.dumps(meta, ensure_ascii=False), stamp),
         )
         msg_id = cur.lastrowid
         conn.execute("UPDATE chats SET updated_at = ? WHERE id = ?", (stamp, chat_id))
@@ -803,6 +876,40 @@ async def refine_image_prompt(prompt: str, editing: bool, engine: str = "turbo")
         return prompt, False, f"Не удалось перевести промпт ({exc}); отправляю исходный текст"
 
 
+async def run_media_process(python_exe: Path, script: str, args: list[str], timeout: float, env_extra: dict | None = None) -> dict:
+    env = os.environ.copy()
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
+    if env_extra:
+        env.update(env_extra)
+    process = await asyncio.create_subprocess_exec(
+        str(python_exe), str(STUDIO_DIR / "scripts" / script), *args,
+        cwd=str(STUDIO_DIR), env=env,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        creationflags=getattr(local_engine, "CREATE_NO_WINDOW", 0),
+    )
+    try:
+        stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
+    except asyncio.TimeoutError:
+        process.kill()
+        await process.communicate()
+        raise RuntimeError(f"{script} не завершился за {int(timeout)} секунд")
+    out = stdout.decode("utf-8", "replace").strip()
+    err = stderr.decode("utf-8", "replace").strip()
+    if process.returncode != 0:
+        raise RuntimeError((err or out)[-2500:] or f"{script}: код {process.returncode}")
+    for line in reversed(out.splitlines()):
+        line = line.strip()
+        if line.startswith("{"):
+            try:
+                data = json.loads(line)
+                if data.get("ok") and data.get("path"):
+                    return data
+            except json.JSONDecodeError:
+                pass
+    raise RuntimeError(f"{script} не вернул JSON с путём: {(out or err)[-1200:]}")
+
+
 async def run_image_generation(english_prompt: str, chat_id: str, title: str, width: int,
                                height: int, seed: int | None, init_image: str | None,
                                engine: str = "turbo") -> dict:
@@ -876,7 +983,7 @@ async def no_stale_assets(request: Request, call_next):
 
 
 class ChatCreate(BaseModel):
-    mode: str = Field(pattern="^(text|image)$")
+    mode: str = Field(pattern="^(text|image|voice|music|video)$")
 
 
 class TextSend(BaseModel):
@@ -900,6 +1007,27 @@ class ImageSend(BaseModel):
     height: int = 1024
     seed: Optional[int] = None
     engine: str = Field(default="turbo", pattern="^(turbo|max|ultra|editor)$")
+
+
+class VoiceSend(BaseModel):
+    prompt: str = Field(min_length=1, max_length=8000)
+    voice: str = Field(default="A warm, natural, expressive adult voice with clear pronunciation and relaxed pacing.", max_length=1200)
+    language: str = Field(default="Auto", max_length=30)
+
+
+class MusicSend(BaseModel):
+    prompt: str = Field(min_length=1, max_length=5000)
+    lyrics: str = Field(default="", max_length=10000)
+    duration: float = Field(default=30.0, ge=10.0, le=180.0)
+    bpm: int = Field(default=120, ge=60, le=200)
+
+
+class VideoSend(BaseModel):
+    prompt: str = Field(min_length=1, max_length=5000)
+    width: int = Field(default=832, ge=256, le=1280)
+    height: int = Field(default=480, ge=256, le=720)
+    seconds: float = Field(default=2.0, ge=1.0, le=8.0)
+    fps: int = Field(default=16, ge=12, le=24)
 
 
 def sse(payload: dict) -> str:
@@ -940,6 +1068,12 @@ async def api_delete_chat(chat_id: str):
     if not delete_chat(chat_id):
         raise HTTPException(404, "Чат не найден")
     return {"ok": True}
+
+
+@app.delete("/api/chats")
+async def api_clear_history():
+    """Опасно: удаляет всю локальную историю и медиа. Вызывается только по явному подтверждению."""
+    return await asyncio.to_thread(clear_all_history)
 
 
 @app.post("/api/uploads")
@@ -1230,8 +1364,99 @@ async def api_generate_image(chat_id: str, body: ImageSend):
     }
 
 
+@app.post("/api/chats/{chat_id}/voice")
+async def api_generate_voice(chat_id: str, body: VoiceSend):
+    chat = get_chat(chat_id)
+    if not chat or chat["mode"] != "voice":
+        raise HTTPException(400, "Это не чат озвучки")
+    text = body.prompt.strip()
+    voice = body.voice
+    lines = text.splitlines()
+    if lines and lines[0].lower().startswith(("голос:", "voice:")):
+        voice = lines[0].split(":", 1)[1].strip() or voice
+        text = "\n".join(lines[1:]).strip()
+    if not text:
+        raise HTTPException(400, "Напиши текст, который нужно озвучить")
+    user_row = await asyncio.to_thread(save_user_message, chat_id, body.prompt.strip(), body.prompt.strip(), [])
+    chat = await asyncio.to_thread(auto_title, chat, body.prompt.strip())
+    out_dir = MEDIA_DIR / chat_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        result = await run_media_process(
+            VOICE_PY, "media_voice.py",
+            ["--prompt", text, "--voice", voice, "--language", body.language, "--output-dir", str(out_dir), "--title", clean_title(body.prompt)],
+            timeout=1800,
+            env_extra={"HF_HOME": str(STUDIO_DIR / "media" / "voice" / "hf-cache"), "HF_HUB_DISABLE_SYMLINKS_WARNING": "1"},
+        )
+    except Exception as exc:
+        logger.exception("voice generation failed")
+        raise HTTPException(500, str(exc))
+    filename = Path(result["path"]).name
+    meta = {"media_kind": "voice", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
+            "duration_sec": result.get("duration_sec"), "sample_rate": result.get("sample_rate"), "language": result.get("language"),
+            "voice": voice, "model": "Qwen3-TTS 1.7B VoiceDesign · локальный CPU", "wall_sec": round((result.get("load_sec") or 0) + (result.get("gen_sec") or 0), 2)}
+    row = await asyncio.to_thread(save_assistant_media, chat_id, "voice", meta)
+    return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
+
+
+@app.post("/api/chats/{chat_id}/music")
+async def api_generate_music(chat_id: str, body: MusicSend):
+    chat = get_chat(chat_id)
+    if not chat or chat["mode"] != "music":
+        raise HTTPException(400, "Это не музыкальный чат")
+    raw = body.prompt.strip()
+    parts = re.split(r"\n\s*\n", raw, maxsplit=1)
+    tags = re.sub(r"^(стиль|style|теги|tags)\s*:\s*", "", parts[0].strip(), flags=re.I).replace("\n", ", ")
+    lyrics = body.lyrics.strip() or (parts[1].strip() if len(parts) > 1 else "")
+    if not tags:
+        raise HTTPException(400, "Опиши стиль или жанр музыки")
+    user_row = await asyncio.to_thread(save_user_message, chat_id, raw, raw, [])
+    chat = await asyncio.to_thread(auto_title, chat, raw)
+    out_dir = MEDIA_DIR / chat_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args = ["--tags", tags, "--duration", str(body.duration), "--bpm", str(body.bpm), "--output-dir", str(out_dir), "--title", clean_title(raw)]
+    if lyrics:
+        args += ["--lyrics", lyrics]
+    try:
+        result = await run_media_process(Path(sys.executable), "media_music.py", args, timeout=1800)
+    except Exception as exc:
+        logger.exception("music generation failed")
+        raise HTTPException(500, str(exc))
+    filename = Path(result["path"]).name
+    meta = {"media_kind": "music", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
+            "duration_sec": result.get("duration"), "bpm": result.get("bpm"), "seed": result.get("seed"), "steps": result.get("steps"),
+            "language": result.get("language"), "style": tags, "lyrics": lyrics, "model": result.get("model"), "wall_sec": result.get("wall_sec")}
+    row = await asyncio.to_thread(save_assistant_media, chat_id, "music", meta)
+    return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
+
+
+@app.post("/api/chats/{chat_id}/video")
+async def api_generate_video(chat_id: str, body: VideoSend):
+    chat = get_chat(chat_id)
+    if not chat or chat["mode"] != "video":
+        raise HTTPException(400, "Это не видеочат")
+    prompt = body.prompt.strip()
+    user_row = await asyncio.to_thread(save_user_message, chat_id, prompt, prompt, [])
+    chat = await asyncio.to_thread(auto_title, chat, prompt)
+    out_dir = MEDIA_DIR / chat_id
+    out_dir.mkdir(parents=True, exist_ok=True)
+    args = ["--prompt", prompt, "--width", str(body.width), "--height", str(body.height), "--seconds", str(body.seconds), "--fps", str(body.fps), "--output-dir", str(out_dir), "--title", clean_title(prompt)]
+    try:
+        result = await run_media_process(Path(sys.executable), "media_video.py", args, timeout=7200)
+    except Exception as exc:
+        logger.exception("video generation failed")
+        raise HTTPException(500, str(exc))
+    filename = Path(result["path"]).name
+    meta = {"media_kind": "video", "media_url": f"/media/generated/{chat_id}/{quote(filename)}", "filename": filename,
+            "width": result.get("width"), "height": result.get("height"), "fps": result.get("fps"), "seconds": result.get("seconds"),
+            "frames": result.get("frames"), "seed": result.get("seed"), "steps": result.get("steps"), "model": result.get("model"), "wall_sec": result.get("wall_sec")}
+    row = await asyncio.to_thread(save_assistant_media, chat_id, "video", meta)
+    return {"ok": True, "user": public_message(user_row), "message": public_message(row), "chat": get_chat(chat_id)}
+
+
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 app.mount("/media/images", StaticFiles(directory=str(IMAGES_DIR)), name="media-images")
+app.mount("/media/generated", StaticFiles(directory=str(MEDIA_DIR)), name="media-generated")
 
 
 if __name__ == "__main__":

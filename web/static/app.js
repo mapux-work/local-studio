@@ -7,6 +7,7 @@
     spark: "i-spark", chat: "i-chat", image: "i-image", plus: "i-plus", paperclip: "i-paperclip",
     arrow: "i-arrow-up", stop: "i-stop", copy: "i-copy", refresh: "i-refresh", download: "i-download",
     trash: "i-trash", x: "i-x", file: "i-file", sendFile: "i-send-file", check: "i-check", wand: "i-wand", bolt: "i-bolt",
+    mic: "i-mic", music: "i-music", video: "i-video",
   };
   const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "bmp", "gif", "tif", "tiff"]);
   const STORAGE_KEY = "local-studio-settings-v1";
@@ -20,12 +21,12 @@
   };
 
   const state = {
-    mode: localStorage.getItem("local-studio-last-mode") === "image" ? "image" : "text",
+    mode: ["text", "image", "voice", "music", "video"].includes(localStorage.getItem("local-studio-last-mode")) ? localStorage.getItem("local-studio-last-mode") : "text",
     chats: [],
     chat: null,
     messages: [],
     pending: [],
-    drafts: { text: "", image: "" },
+    drafts: { text: "", image: "", voice: "", music: "", video: "" },
     settings: loadSettings(),
     busy: false,
     busyMode: null,
@@ -64,6 +65,7 @@
     engineModeLabel: $("#engineModeLabel"),
     tierSwitch: $("#tierSwitch"),
     imageTierSwitch: $("#imageTierSwitch"),
+    clearHistoryBtn: $("#clearHistoryBtn"),
   };
 
   function icon(name, cls = "") {
@@ -107,6 +109,9 @@
 
   function renderEngineCard() {
     if (!els.engineCard || !els.engineOptions) return;
+    const supported = state.mode === "text" || state.mode === "image";
+    els.engineCard.hidden = !supported;
+    if (!supported) return;
     const isImage = state.mode === "image";
     els.engineCard.classList.toggle("image-mode", isImage);
     els.engineModeLabel.textContent = isImage ? "Картинки" : "Текст";
@@ -342,6 +347,9 @@
 
   function chatModelLabel(c) {
     const isActiveDraft = c.id === state.chat?.id && !c.message_count;
+    if (c.mode === "voice") return "Голос · Qwen3-TTS";
+    if (c.mode === "music") return "Музыка · ACE-Step 1.5";
+    if (c.mode === "video") return "Видео · Wan 2.2";
     if (c.mode === "image") {
       const engine = c.last_engine || (isActiveDraft ? state.settings.image.engine : "turbo");
       if (engine === "editor") return "Картинки · Qwen Edit";
@@ -354,13 +362,17 @@
 
   function renderChatList() {
     const visible = state.chats.filter((c) => c.message_count !== 0 || c.id === state.chat?.id);
+    if (els.clearHistoryBtn) {
+      els.clearHistoryBtn.disabled = state.busy || !state.chats.length;
+      els.clearHistoryBtn.title = state.chats.length ? `Очистить всю историю (${state.chats.length})` : "История уже пуста";
+    }
     if (!visible.length) {
       els.chatList.innerHTML = '<div class="chat-empty">Пока пусто. Начни первый разговор — он останется здесь.</div>';
       return;
     }
     els.chatList.innerHTML = visible.map((c) => {
       const active = c.id === state.chat?.id;
-      const iconName = c.mode === "image" ? "image" : "chat";
+      const iconName = c.mode === "image" ? "image" : (c.mode === "voice" ? "mic" : c.mode === "music" ? "music" : c.mode === "video" ? "video" : "chat");
       const sub = escapeHtml(chatModelLabel(c));
       return `<div class="chat-item ${active ? "active" : ""}" data-chat-id="${escapeAttr(c.id)}" data-chat-mode="${escapeAttr(c.mode)}" role="button" tabindex="0">
         <span class="chat-icon">${icon(iconName)}</span>
@@ -426,6 +438,30 @@
     } catch (error) { toast(error.message, "error"); }
   }
 
+  async function clearAllHistory() {
+    if (state.busy) { toast("Сначала дождись окончания текущей генерации"); return; }
+    const count = state.chats.length;
+    if (!count) return;
+    const ok = window.confirm(
+      `Очистить ВСЮ историю — ${count} ${count === 1 ? "чат" : count < 5 ? "чата" : "чатов"}?\n\n` +
+      "Будут безвозвратно удалены все сообщения, загруженные файлы, сгенерированные картинки, аудио и видео, а также история всех вкладок.\n\nЭто действие нельзя отменить."
+    );
+    if (!ok) return;
+    try {
+      const data = await api("/api/chats", { method: "DELETE" });
+      clearPending();
+      state.chats = [];
+      state.chat = null;
+      state.messages = [];
+      localStorage.removeItem(activeKey("text"));
+      localStorage.removeItem(activeKey("image"));
+      renderChatList();
+      renderMessages();
+      updateSendButton();
+      toast(`История полностью очищена: ${data.chats || 0} чатов, ${data.messages || 0} сообщений`);
+    } catch (error) { toast(error.message, "error"); }
+  }
+
   function newChat() {
     if (state.busy) { toast("Сначала дождись окончания текущей генерации"); return; }
     clearPending();
@@ -470,7 +506,8 @@
 
   function applyModeUI() {
     const mode = state.mode;
-    document.body.classList.toggle("studio-image-mode", mode === "image");
+    const isMedia = ["voice", "music", "video"].includes(mode);
+    document.body.classList.toggle("studio-image-mode", mode !== "text");
     $$(".mode-tab").forEach((tab) => {
       const active = tab.dataset.mode === mode;
       tab.classList.toggle("active", active);
@@ -480,11 +517,22 @@
     els.sendBtn.classList.toggle("image-send", mode === "image");
     els.tierSwitch.hidden = mode !== "text";
     els.imageTierSwitch.hidden = mode !== "image";
+    els.settingsBtn.hidden = isMedia;
+    els.attachBtn.hidden = isMedia;
     els.fileInput.accept = mode === "image" ? "image/png,image/jpeg,image/webp,image/bmp,image/gif,image/tiff" : "";
     els.fileInput.multiple = mode !== "image";
     if (mode === "image") {
       els.input.placeholder = state.settings.image.engine === "editor" ? "Прикрепи фото и напиши, что заменить или изменить…" : "Опиши картинку словами… или прикрепи фото для правки";
       els.composerHint.textContent = imageComposerHint();
+    } else if (mode === "voice") {
+      els.input.placeholder = "Напиши текст, который нужно озвучить…";
+      els.composerHint.textContent = "Голос — Qwen3-TTS 1.7B VoiceDesign · русский и ещё 9 языков · локально на CPU. Можно начать с «Голос: тёплый низкий мужской голос…», затем с новой строки — текст.";
+    } else if (mode === "music") {
+      els.input.placeholder = "Опиши стиль и жанр музыки…";
+      els.composerHint.textContent = "Музыка — ACE-Step 1.5 Turbo · локально. Первая строка или абзац — стиль, инструменты, настроение; после пустой строки можно добавить текст песни. Без текста — инструментал.";
+    } else if (mode === "video") {
+      els.input.placeholder = "Опиши видео: герой, действие, камера, свет…";
+      els.composerHint.textContent = "Видео — Wan 2.2 Rapid Mega AIO NSFW · локально, медленно. По умолчанию 832×480, около 2 секунд, 16 fps, 4 шага. Опиши действие и движение камеры; без звука.";
     } else {
       els.input.placeholder = "Напиши сообщение… Можно прикрепить файл или вставить локальный путь";
       els.composerHint.innerHTML = "Enter — отправить · Shift+Enter — новая строка. Файлы: скрепка или перетаскивание; локальный путь — в кавычках, с @ или отдельной строкой.";
@@ -574,6 +622,14 @@
   }
 
   function emptyStateHtml() {
+    if (["voice", "music", "video"].includes(state.mode)) {
+      const e = {
+        voice: { icon: "mic", title: "Озвучь что угодно", sub: "Qwen3-TTS 1.7B VoiceDesign · тёплый живой голос, русский язык, эмоции и манера речи. Опиши голос и напиши текст — аудио останется здесь." },
+        music: { icon: "music", title: "Придумай песню или трек", sub: "ACE-Step 1.5 Turbo · стиль, инструменты, вокал и текст. Первый абзац — описание музыки, после пустой строки — слова песни. Можно инструментал." },
+        video: { icon: "video", title: "Оживи кадр", sub: "Wan 2.2 Rapid Mega AIO NSFW · текст → видео с движением. Медленно, зато полностью локально и без облачных фильтров. По умолчанию короткий кинематографичный клип." },
+      }[state.mode];
+      return `<div class="empty-state"><div class="orb image-orb">${icon(e.icon)}</div><h1 class="empty-title">${e.title}</h1><p class="empty-sub">${e.sub}</p></div>`;
+    }
     if (state.mode === "image") {
       const engine = state.settings.image.engine;
       const isMax = engine === "max";
@@ -613,6 +669,38 @@
     </div>`;
   }
 
+  function mediaAssistantHtml(m) {
+    const meta = m.meta || {};
+    const kind = m.kind || meta.media_kind || "voice";
+    const cfg = {
+      voice: { icon: "mic", author: "Qwen3-TTS · голос", chip: "локально · речь", model: meta.model || "Qwen3-TTS 1.7B VoiceDesign" },
+      music: { icon: "music", author: "ACE-Step 1.5 · музыка", chip: "локально · песня", model: meta.model || "ACE-Step 1.5 Turbo AIO" },
+      video: { icon: "video", author: "Wan 2.2 · видео", chip: "локально · генерация", model: meta.model || "Wan 2.2 Rapid Mega AIO NSFW" },
+    }[kind] || { icon: "music", author: "Медиа", chip: "локально", model: "" };
+    const url = meta.media_url || "";
+    const filename = meta.filename || "media";
+    let player = "";
+    let facts = [];
+    if (kind === "video") {
+      player = `<video class="generated-video" controls playsinline preload="metadata" src="${escapeAttr(url)}"></video>`;
+      facts = [meta.width && meta.height ? `${meta.width} × ${meta.height}` : "", meta.seconds ? `${Number(meta.seconds).toFixed(1)} с` : "", meta.fps ? `${meta.fps} fps` : "", meta.steps ? `${meta.steps} шага` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
+    } else {
+      player = `<div class="audio-shell ${kind === "music" ? "music-shell" : ""}">${icon(cfg.icon)}<audio controls preload="metadata" src="${escapeAttr(url)}"></audio></div>`;
+      facts = [meta.duration_sec ? `${Number(meta.duration_sec).toFixed(1)} с` : "", meta.bpm ? `${meta.bpm} BPM` : "", meta.sample_rate ? `${meta.sample_rate} Гц` : "", meta.seed != null ? `seed ${meta.seed}` : ""];
+    }
+    const wall = typeof meta.wall_sec === "number" ? `${Math.round(meta.wall_sec)} с` : "";
+    return `<div class="msg assistant media-assistant ${kind}-assistant" data-msg-id="${escapeAttr(m.id)}">
+      <div class="msg-avatar">${icon(cfg.icon)}</div>
+      <div class="msg-body">
+        <div class="msg-author">${escapeHtml(cfg.author)} <span class="local-chip">${cfg.chip}</span></div>
+        <div class="media-card">${player}
+          <div class="media-facts"><span>${escapeHtml(facts.filter(Boolean).join(" · "))}</span><a class="pill-btn primary" href="${escapeAttr(url)}" download="${escapeAttr(filename)}">${icon("download")}Скачать</a></div>
+          <div class="media-model">${escapeHtml(cfg.model)}${wall ? ` · ${wall}` : ""}</div>
+        </div>
+      </div>
+    </div>`;
+  }
+
   function renderMessages() {
     if (!state.messages.length) {
       els.messages.innerHTML = emptyStateHtml();
@@ -623,6 +711,7 @@
     els.messages.innerHTML = state.messages.map((m, index) => {
       if (m.role === "user") return userMessageHtml(m);
       if (m.kind === "image") { m._index = index; return imageAssistantHtml(m); }
+      if (["voice", "music", "video"].includes(m.kind)) return mediaAssistantHtml(m);
       const canRegenerate = index === lastIndex && last.role === "assistant" && last.kind === "text" && state.mode === "text";
       return textAssistantHtml(m, index, canRegenerate);
     }).join("");
@@ -748,6 +837,7 @@
     state.busyMode = busy ? mode : null;
     els.attachBtn.disabled = busy;
     els.newChatBtn.disabled = busy;
+    if (els.clearHistoryBtn) els.clearHistoryBtn.disabled = busy || !state.chats.length;
     if (!busy) state.abort = null;
     updateSendButton();
     renderEngineCard();
@@ -1069,6 +1159,56 @@
     }
   }
 
+  function dispatchSend() {
+    if (state.mode === "text") sendText();
+    else if (state.mode === "image") sendImage();
+    else sendMedia(state.mode);
+  }
+
+  async function sendMedia(mode) {
+    if (state.busy) return;
+    const prompt = els.input.value.trim();
+    if (!prompt) return;
+    const busyTitle = { voice: ["Qwen3-TTS озвучивает текст", "Обычно это занимает 1–3 минуты: голосовая модель работает локально на CPU."],
+      music: ["ACE-Step сочиняет и сводит трек", "Обычно 15–60 секунд: стиль, вокал, инструменты и мастеринг."],
+      video: ["Wan 2.2 генерирует видео", "Это долго: секунды видео могут считаться минутами. Модель выгружает часть весов в RAM."] }[mode] || ["Генерация", "Локальная модель работает…"];
+    try {
+      if (!state.chat) {
+        const data = await api("/api/chats", { method: "POST", body: { mode } });
+        state.chat = data.chat; state.messages = [];
+        upsertChat({ ...data.chat, message_count: 0 });
+        localStorage.setItem(activeKey(mode), state.chat.id);
+      }
+    } catch (error) { toast(error.message, "error"); return; }
+    state.messages.push({ id: "tmp-user", role: "user", kind: "text", content: prompt, attachments: [] });
+    els.input.value = "";
+    autoResize(); renderMessages();
+    els.messages.insertAdjacentHTML("beforeend", `<div class="msg assistant media-progress" data-media-progress><div class="msg-avatar">${icon(mode === "voice" ? "mic" : mode === "music" ? "music" : "video")}</div><div class="msg-body"><div class="msg-author">${busyTitle[0]}<span class="local-chip">локально</span></div><div class="progress-sub"><span data-media-elapsed>0 с</span> · ${busyTitle[1]}</div></div></div>`);
+    scrollToBottom(true);
+    setBusy(true, mode);
+    const started = Date.now();
+    state.progressTimer = setInterval(() => { const n = $("[data-media-elapsed]"); if (n) n.textContent = `${Math.floor((Date.now() - started) / 1000)} с`; }, 1000);
+    try {
+      const data = await api(`/api/chats/${encodeURIComponent(state.chat.id)}/${mode}`, { method: "POST", body: { prompt } });
+      state.messages.pop(); state.messages.push(data.user, data.message);
+      if (data.chat) { state.chat = data.chat; upsertChat(data.chat); }
+      clearInterval(state.progressTimer); state.progressTimer = null;
+      renderMessages(); scrollToBottom(true); refreshChats();
+    } catch (error) {
+      clearInterval(state.progressTimer); state.progressTimer = null;
+      try {
+        const fresh = await api(`/api/chats/${encodeURIComponent(state.chat.id)}`);
+        state.messages = fresh.messages || []; state.chat = fresh.chat; upsertChat(fresh.chat); renderMessages();
+        els.messages.insertAdjacentHTML("beforeend", `<div class="msg assistant"><div class="msg-body"><div class="error-bubble">Не получилось: ${escapeHtml(error.message || String(error))}</div></div></div>`);
+      } catch { renderMessages(); }
+      toast(error.message || String(error), "error", 9000);
+      refreshChats();
+    } finally {
+      clearInterval(state.progressTimer); state.progressTimer = null;
+      setBusy(false); updateSendButton(); els.input.focus();
+    }
+  }
+
   // ───────────────────────────── Settings / health ─────────────────────────────
 
   function syncSettingsUI() {
@@ -1167,17 +1307,18 @@
   function bindEvents() {
     $$(".mode-tab").forEach((tab) => tab.addEventListener("click", () => switchMode(tab.dataset.mode)));
     els.newChatBtn.addEventListener("click", newChat);
+    els.clearHistoryBtn.addEventListener("click", clearAllHistory);
     els.input.addEventListener("input", () => { autoResize(); updateSendButton(); });
     els.input.addEventListener("keydown", (event) => {
       if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
         event.preventDefault();
         if (state.mode === "text") { if (!state.busy || state.busyMode === "text") { /* stop handled by button only */ } }
-        if (!state.busy) { state.mode === "text" ? sendText() : sendImage(); }
+        if (!state.busy) dispatchSend();
       }
     });
     els.sendBtn.addEventListener("click", () => {
       if (state.busy && state.busyMode === "text") { stopStreaming(); return; }
-      if (!state.busy) state.mode === "text" ? sendText() : sendImage();
+      if (!state.busy) dispatchSend();
     });
     els.attachBtn.addEventListener("click", () => { if (!state.busy) els.fileInput.click(); });
     els.fileInput.addEventListener("change", async () => { const files = Array.from(els.fileInput.files || []); els.fileInput.value = ""; await handleFiles(files); });

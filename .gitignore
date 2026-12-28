@@ -9,6 +9,7 @@ _pd/
 images/
 texts/
 outputs/
+media/
 
 # Local configuration and secrets
 config.json

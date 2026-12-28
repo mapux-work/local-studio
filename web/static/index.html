@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <title>Локальная студия</title>
-  <link rel="icon" href="/static/favicon.svg?v=20261228-11" type="image/svg+xml">
-  <link rel="stylesheet" href="/static/styles.css?v=20261228-11">
-  <script src="/static/app.js?v=20261228-11" defer></script>
+  <link rel="icon" href="/static/favicon.svg?v=20261228-12" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css?v=20261228-12">
+  <script src="/static/app.js?v=20261228-12" defer></script>
 </head>
 <body>
   <svg class="svg-sprite" aria-hidden="true">
@@ -29,6 +29,9 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 11.5-11.5m-2-2 4 4M16 4v3m0 0V4m0 3h3m-3 0h-3M6 4v4m0-4v4m0-4H4m2 0h2m6 10v2m0 0v-2m0 2h2m-2 0h-2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13.2 2.8 5.4 13h5.7l-.9 8.2L18.6 11h-5.8l.4-8.2Z" fill="currentColor"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="8.5" y="3" width="7" height="12" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-4 0h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 10l10-2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="6.3" cy="18" rx="2.8" ry="2.2" fill="currentColor"/><ellipse cx="16.3" cy="16" rx="2.8" ry="2.2" fill="currentColor"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m16 10 5-3v10l-5-3Z" fill="currentColor"/></symbol>
   </svg>
 
   <div class="app" id="app">
@@ -43,7 +46,7 @@
       <button class="new-chat" id="newChatBtn" type="button">
         <svg><use href="#i-plus"></use></svg><span>Новый чат</span>
       </button>
-      <div class="sidebar-label">История</div>
+      <div class="sidebar-label"><span>История</span><button class="clear-history" id="clearHistoryBtn" type="button" title="Очистить всю историю" aria-label="Очистить всю историю"><svg><use href="#i-trash"></use></svg><span>Очистить всё</span></button></div>
       <nav class="chat-list" id="chatList" aria-label="История чатов"></nav>
       <div class="engine-card" id="engineCard">
         <div class="engine-head"><span class="engine-head-title">Движки</span><span class="engine-mode-label" id="engineModeLabel">Текст</span></div>
@@ -56,7 +59,10 @@
       <header class="topbar">
         <div class="mode-tabs" role="tablist" aria-label="Режим">
           <button class="mode-tab active" data-mode="text" role="tab" aria-selected="true" type="button"><svg><use href="#i-chat"></use></svg><span>Текст</span></button>
-          <button class="mode-tab" data-mode="image" role="tab" aria-selected="false" type="button"><svg><use href="#i-image"></use></svg><span>Картинки</span></button>
+<button class="mode-tab" data-mode="image" role="tab" aria-selected="false" type="button"><svg><use href="#i-image"></use></svg><span>Картинки</span></button>
+<button class="mode-tab" data-mode="voice" role="tab" aria-selected="false" type="button"><svg><use href="#i-mic"></use></svg><span>Голос</span></button>
+<button class="mode-tab" data-mode="music" role="tab" aria-selected="false" type="button"><svg><use href="#i-music"></use></svg><span>Музыка</span></button>
+<button class="mode-tab" data-mode="video" role="tab" aria-selected="false" type="button"><svg><use href="#i-video"></use></svg><span>Видео</span></button>
         </div>
         <div class="top-actions">
           <div class="tier-switch" id="tierSwitch" role="group" aria-label="Текстовая модель">
